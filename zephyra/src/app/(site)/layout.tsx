@@ -9,5 +9,5 @@ export default function FinalLayout({ children }: { children: React.ReactNode })
     <div className={`fin ${rothwell.variable}`} data-theme="dark">
       <Shell>{children}</Shell>
     </div>
-  );
+  )
 }
