@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { SOCIAL_META } from "@/lib/socials";
+import { saveSocials } from "@/lib/photos-client";
+import { SOCIAL_META, emptySocials, normalizeSocial } from "@/lib/socials";
 import { SOCIAL_KEYS, type SocialKey, type Socials } from "@/lib/types";
 
 /** The social links shown down the side of the site. Usernames are turned into full links when saved. */
@@ -19,19 +20,25 @@ export default function SocialsForm({ initial }: { initial: Socials }) {
     setBusy(true);
     setError(null);
     setDone(false);
-    try {
-      const res = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ socials: values }) });
-      const data = (await res.json().catch(() => null)) as { socials?: Socials; error?: string; field?: SocialKey } | null;
-      if (res.ok && data?.socials) {
-        setSaved(data.socials);
-        setValues(data.socials); // shows the full links that were saved
-        setDone(true);
-        setTimeout(() => setDone(false), 2500);
-      } else {
-        setError({ field: data?.field, text: data?.error ?? (res.status === 401 ? "You were signed out." : "Couldn’t save.") });
+    // Usernames are turned into full links; anything unusable is rejected before saving.
+    const clean = emptySocials();
+    for (const k of SOCIAL_KEYS) {
+      const out = normalizeSocial(k, values[k]);
+      if (out === null) {
+        setError({ field: k, text: `That ${SOCIAL_META[k].label} link doesn’t look right.` });
+        setBusy(false);
+        return;
       }
+      clean[k] = out;
+    }
+    try {
+      await saveSocials(clean);
+      setSaved(clean);
+      setValues(clean); // shows the full links that were saved
+      setDone(true);
+      setTimeout(() => setDone(false), 2500);
     } catch {
-      setError({ text: "Couldn’t reach the server." });
+      setError({ text: "Couldn’t save. You may have been signed out." });
     }
     setBusy(false);
   }

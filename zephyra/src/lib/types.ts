@@ -38,15 +38,3 @@ export type Socials = Record<SocialKey, string>;
 export interface Settings {
   socials: Socials;
 }
-
-/** Every storage backend implements this, so the rest of the app doesn't care which one is used. */
-export interface Store {
-  readonly kind: "local" | "supabase";
-  list(): Promise<PhotoRecord[]>;
-  add(meta: NewPhoto, full: Buffer, thumb: Buffer): Promise<PhotoRecord>;
-  update(id: string, patch: { title?: string; location?: string }): Promise<PhotoRecord | null>;
-  remove(id: string): Promise<boolean>;
-  getSettings(): Promise<Settings>;
-  saveSettings(settings: Settings): Promise<Settings>;
-  urlFor(key: string): string;
-}

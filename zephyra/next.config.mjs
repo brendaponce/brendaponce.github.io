@@ -1,7 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
-  // Photos are uploaded to our own API routes; the browser shrinks each one first,
-  // so every request stays well under the 4.5 MB limit of serverless hosting.
+  // GitHub Pages only serves static files, so the whole site is exported as plain HTML/JS.
+  // brendaponce.github.io is a "user site" (served from the root), so no basePath is needed.
+  output: "export",
+  trailingSlash: true, // /admin/ → admin/index.html, which Pages serves reliably
+  images: { unoptimized: true },
 };
 export default nextConfig;

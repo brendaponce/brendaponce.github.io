@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { SOCIAL_META } from "@/lib/socials";
+import { getSettings } from "@/lib/photos-client";
+import { supabaseConfigured } from "@/lib/supabase-browser";
+import { SOCIAL_META, emptySocials } from "@/lib/socials";
 import { SOCIAL_KEYS, type Socials } from "@/lib/types";
 
 const LINKS = [
@@ -13,7 +15,11 @@ const LINKS = [
 ];
 
 /** Header, menu, dark/light switch and back-to-top button shared by every page under /final. */
-export default function Shell({ children, socials }: { children: React.ReactNode; socials: Socials }) {
+export default function Shell({ children }: { children: React.ReactNode }) {
+  const [socials, setSocials] = useState<Socials>(emptySocials);
+  useEffect(() => {
+    if (supabaseConfigured) getSettings().then((s) => setSocials(s.socials)).catch(() => {});
+  }, []);
   const links = SOCIAL_KEYS.filter((k) => socials[k]);
   const path = usePathname();
   const [theme, setTheme] = useState<"dark" | "light">("dark");

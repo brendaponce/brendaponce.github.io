@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listPhotos } from "@/lib/photos-client";
+import { supabaseConfigured } from "@/lib/supabase-browser";
 import type { Photo } from "@/lib/types";
 
 /** Frame shapes (width / height) the wall mixes: tall, square, wide. */
@@ -52,6 +54,7 @@ interface Box {
   width: number;
   height: number;
 }
+const SLIDE_MS = 4000; // slideshow: time on each photo
 const MS = 650; // must match the viewer's transition time in final.css
 
 /** The largest box with the photo's own proportions that fits the screen, centred, with a small margin. */
@@ -64,9 +67,10 @@ function fit(photo: Photo, vw: number, vh: number): Box {
 }
 const boxOf = (r: DOMRect): Box => ({ left: r.left, top: r.top, width: r.width, height: r.height });
 
-/** Rounded masonry wall with a full-screen viewer. Re-checks the photo folder so new photos appear on their own. */
-export default function FinalGallery({ initial }: { initial: Photo[] }) {
-  const [photos, setPhotos] = useState(initial);
+/** Rounded masonry wall with a full-screen viewer. Photos come from Supabase and refresh when the tab regains focus. */
+export default function FinalGallery() {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [ready, setReady] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [box, setBox] = useState<Box | null>(null); // where the viewer's photo frame is right now
   const [animate, setAnimate] = useState(false); // only the open / close moves are animated
@@ -74,6 +78,10 @@ export default function FinalGallery({ initial }: { initial: Photo[] }) {
   const [loaded, setLoaded] = useState(false); // full-size image ready
   const closing = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [cols, setCols] = useState(2);
+  const [playing, setPlaying] = useState(false);
+  const [full, setFull] = useState(false);
+  const film = useRef<HTMLDivElement>(null);
+  const touch = useRef<number | null>(null);
 
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 600px)");
@@ -85,20 +93,23 @@ export default function FinalGallery({ initial }: { initial: Photo[] }) {
   const columns = useMemo(() => deal(photos, cols), [photos, cols]);
 
   useEffect(() => {
-    const check = async () => {
-      if (document.hidden) return;
+    if (!supabaseConfigured) return setReady(true);
+    const load = async () => {
       try {
-        const res = await fetch("/api/public-photos", { cache: "no-store" });
-        if (!res.ok) return;
-        const next: Photo[] = await res.json();
+        const next = await listPhotos();
         setPhotos((cur) => (cur.map((p) => p.id).join("|") === next.map((p) => p.id).join("|") ? cur : next));
       } catch {}
+      setReady(true);
     };
-    const t = setInterval(check, 3000);
-    return () => clearInterval(t);
+    load();
+    const onVisible = () => !document.hidden && load();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
   const viewport = () => ({ vw: window.innerWidth, vh: window.innerHeight });
+  /** Room kept free at the bottom of the viewer for the filmstrip. */
+  const filmH = () => (photos.length > 1 ? (window.innerWidth < 700 ? 68 : 92) : 0);
   const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   /** Opens the viewer: the photo frame starts exactly over the tile that was clicked, then unwraps to fit the screen. */
@@ -115,7 +126,7 @@ export default function FinalGallery({ initial }: { initial: Photo[] }) {
         const { vw, vh } = viewport();
         setAnimate(true);
         setShown(true);
-        setBox(fit(photos[index], vw, vh));
+        setBox(fit(photos[index], vw, vh - filmH()));
       }),
     );
   };
@@ -142,10 +153,51 @@ export default function FinalGallery({ initial }: { initial: Photo[] }) {
       setAnimate(false); // flipping between photos is instant
       setLoaded(false);
       setOpen(next);
-      setBox(fit(photos[next], window.innerWidth, window.innerHeight));
+      setBox(fit(photos[next], window.innerWidth, window.innerHeight - filmH()));
     },
     [open, photos],
   );
+
+  const jump = useCallback(
+    (i: number) => {
+      if (open === null || i === open) return;
+      setAnimate(false);
+      setLoaded(false);
+      setOpen(i);
+      setBox(fit(photos[i], window.innerWidth, window.innerHeight - filmH()));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [open, photos],
+  );
+
+  const toggleFull = useCallback(() => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  }, []);
+  useEffect(() => {
+    const h = () => setFull(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", h);
+    return () => document.removeEventListener("fullscreenchange", h);
+  }, []);
+
+  // Slideshow: advance on a timer; any manual move restarts the clock.
+  useEffect(() => {
+    if (!playing || open === null) return;
+    const t = setTimeout(() => step(1), SLIDE_MS);
+    return () => clearTimeout(t);
+  }, [playing, open, step]);
+
+  // Leaving the viewer stops the slideshow and leaves fullscreen.
+  useEffect(() => {
+    if (open !== null) return;
+    setPlaying(false);
+    if (document.fullscreenElement) document.exitFullscreen();
+  }, [open]);
+
+  // Keep the current thumbnail in view in the filmstrip.
+  useEffect(() => {
+    film.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" });
+  }, [open, shown]);
 
   useEffect(() => {
     if (open === null) return;
@@ -153,9 +205,15 @@ export default function FinalGallery({ initial }: { initial: Photo[] }) {
       if (e.key === "Escape") closeViewer();
       if (e.key === "ArrowLeft") step(-1);
       if (e.key === "ArrowRight") step(1);
+      if (e.key === "ArrowDown" || e.key === "PageDown") step(1);
+      if (e.key === "ArrowUp" || e.key === "PageUp") step(-1);
+      if (e.key === "Home") jump(0);
+      if (e.key === "End") jump(photos.length - 1);
+      if (e.key === " ") { e.preventDefault(); setPlaying((p) => !p); }
+      if (e.key === "f" || e.key === "F") toggleFull();
     };
     // keep the photo fitted if the window is resized while it's open
-    const onResize = () => shown && setBox(fit(photos[open], window.innerWidth, window.innerHeight));
+    const onResize = () => shown && setBox(fit(photos[open], window.innerWidth, window.innerHeight - filmH()));
     document.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
     document.body.style.overflow = "hidden";
@@ -164,7 +222,7 @@ export default function FinalGallery({ initial }: { initial: Photo[] }) {
       window.removeEventListener("resize", onResize);
       document.body.style.overflow = "";
     };
-  }, [open, step, closeViewer, shown, photos]);
+  }, [open, step, jump, toggleFull, closeViewer, shown, photos]);
 
   // Quietly load the neighbours so flipping through feels instant.
   useEffect(() => {
@@ -175,6 +233,7 @@ export default function FinalGallery({ initial }: { initial: Photo[] }) {
     }
   }, [open, photos]);
 
+  if (!ready) return null;
   if (!photos.length) return <p className="fempty">No photographs yet</p>;
   const current = open === null ? null : photos[open];
 
@@ -195,7 +254,15 @@ export default function FinalGallery({ initial }: { initial: Photo[] }) {
       </div>
 
       {current && box && (
-        <div className={"flb" + (shown ? " on" : "")} role="dialog" aria-modal="true" aria-label="Photo viewer" onClick={closeViewer}>
+        <div className={"flb" + (shown ? " on" : "")} role="dialog" aria-modal="true" aria-label="Photo viewer" onClick={closeViewer}
+          onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
+          onTouchEnd={(e) => {
+            if (touch.current === null) return;
+            const dx = e.changedTouches[0].clientX - touch.current;
+            touch.current = null;
+            if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1); // swipe left = next
+          }}
+        >
           {/* While the photo is still tile-sized (opening / closing) this mask hides anything above the header's bottom edge,
               so the photo appears to slide out from under the header and back beneath it. Fully open, the mask lifts. */}
           <div className={"flb-clip" + (shown ? " open" : "")}>
@@ -212,6 +279,25 @@ export default function FinalGallery({ initial }: { initial: Photo[] }) {
             </div>
           </div>
           <button className="flb-x" onClick={closeViewer} aria-label="Close">✕</button>
+          {photos.length > 1 && <span className="flb-count">{(open ?? 0) + 1} / {photos.length}</span>}
+          <div className="flb-tools" onClick={(e) => e.stopPropagation()}>
+            {photos.length > 1 && (
+              <button onClick={() => setPlaying((p) => !p)} aria-pressed={playing} aria-label={playing ? "Pause slideshow" : "Play slideshow"} title="Slideshow (Space)">
+                {playing ? "❚❚" : "▶"}
+              </button>
+            )}
+            <button onClick={toggleFull} aria-pressed={full} aria-label={full ? "Exit full screen" : "Full screen"} title="Full screen (F)">⤢</button>
+          </div>
+          {photos.length > 1 && (
+            <div className="flb-film" ref={film} onClick={(e) => e.stopPropagation()}>
+              {photos.map((p, i) => (
+                <button key={p.id} onClick={() => jump(i)} aria-current={i === open} aria-label={`Go to photo ${i + 1}`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" draggable={false} />
+                </button>
+              ))}
+            </div>
+          )}
           {photos.length > 1 && (
             <>
               <button className="flb-n prev" onClick={(e) => { e.stopPropagation(); step(-1); }} aria-label="Previous">←</button>

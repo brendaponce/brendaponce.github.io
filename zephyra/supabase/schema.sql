@@ -1,6 +1,12 @@
 -- Run this ONCE in Supabase: Dashboard → SQL Editor → New query → paste → Run.
+-- Safe to run again later; it only adds what is missing.
+--
+-- Model: the website runs in the visitor's browser (GitHub Pages has no server), so the
+-- browser talks to Supabase directly with the public publishable key. Security is enforced
+-- HERE, by row-level security: everyone can READ photos, only admins can WRITE.
 
--- 1) The table that remembers each photo's details.
+-- ─── 1) Tables ───────────────────────────────────────────────────────────────
+
 create table if not exists public.photos (
   id          uuid primary key,
   title       text        not null default '',
@@ -12,23 +18,95 @@ create table if not exists public.photos (
   full_path   text        not null,
   thumb_path  text        not null
 );
-
--- If you created the table before locations existed, run this one line too:
 alter table public.photos add column if not exists location text not null default '';
+create index if not exists photos_taken_at_idx on public.photos (taken_at desc, created_at desc);
 
--- Lock the table down. The website talks to it only from the server (with the secret
--- service key), so nobody on the internet can read or change it directly.
-alter table public.photos enable row level security;
-
--- Site settings (social links). One row per setting, only the server can touch it.
+-- Site settings (social links). One row per setting.
 create table if not exists public.settings (
   key    text primary key,
   value  jsonb not null default '{}'::jsonb
 );
-alter table public.settings enable row level security;
 
--- 2) The storage bucket for the photo files. Public = anyone can view a photo if they
---    have its link (that is how the website shows them). Only the server can add/delete.
-insert into storage.buckets (id, name, public)
-values ('photos', 'photos', true)
-on conflict (id) do nothing;
+-- Who is an admin. A row here = that Supabase Auth user may upload/edit/delete.
+create table if not exists public.admins (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+
+-- ─── 2) Admin check ──────────────────────────────────────────────────────────
+
+create or replace function public.is_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (select 1 from public.admins where user_id = auth.uid());
+$$;
+revoke all on function public.is_admin() from public;
+grant execute on function public.is_admin() to anon, authenticated;
+
+-- ─── 2b) API access (table grants) ───────────────────────────────────────────
+-- Works whether or not "Grant API access to new tables automatically" was ticked when the
+-- project was created. Grants say which tables the browser can reach at all; the policies
+-- in step 3 then decide which rows. Visitors (anon) get read-only access.
+
+grant usage on schema public to anon, authenticated;
+grant select on public.photos, public.settings to anon, authenticated;
+grant insert, update, delete on public.photos, public.settings to authenticated;
+grant select on public.admins to authenticated;
+
+-- ─── 3) Row-level security ───────────────────────────────────────────────────
+
+alter table public.photos   enable row level security;
+alter table public.settings enable row level security;
+alter table public.admins   enable row level security;
+
+drop policy if exists "photos: anyone can view"    on public.photos;
+drop policy if exists "photos: admins can insert"  on public.photos;
+drop policy if exists "photos: admins can update"  on public.photos;
+drop policy if exists "photos: admins can delete"  on public.photos;
+create policy "photos: anyone can view"   on public.photos for select using (true);
+create policy "photos: admins can insert" on public.photos for insert to authenticated with check (public.is_admin());
+create policy "photos: admins can update" on public.photos for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "photos: admins can delete" on public.photos for delete to authenticated using (public.is_admin());
+
+drop policy if exists "settings: anyone can view"   on public.settings;
+drop policy if exists "settings: admins can insert" on public.settings;
+drop policy if exists "settings: admins can update" on public.settings;
+create policy "settings: anyone can view"   on public.settings for select using (true);
+create policy "settings: admins can insert" on public.settings for insert to authenticated with check (public.is_admin());
+create policy "settings: admins can update" on public.settings for update to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- A logged-in user can see only their own admins row (lets the site ask "am I an admin?").
+-- Nobody can add/remove admins from the website; do it here in the SQL editor (step 5 below).
+drop policy if exists "admins: see own row" on public.admins;
+create policy "admins: see own row" on public.admins for select to authenticated using (user_id = auth.uid());
+
+-- ─── 4) Photo storage ────────────────────────────────────────────────────────
+
+-- Public bucket: anyone with a photo's link can view it (that is how the wall shows them).
+-- Limited to JPEGs up to 15 MB, which is all the site ever uploads.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('photos', 'photos', true, 15728640, array['image/jpeg'])
+on conflict (id) do update
+  set public = true, file_size_limit = 15728640, allowed_mime_types = array['image/jpeg'];
+
+drop policy if exists "photos bucket: admins can upload" on storage.objects;
+drop policy if exists "photos bucket: admins can change" on storage.objects;
+drop policy if exists "photos bucket: admins can delete" on storage.objects;
+create policy "photos bucket: admins can upload" on storage.objects for insert to authenticated
+  with check (bucket_id = 'photos' and public.is_admin());
+create policy "photos bucket: admins can change" on storage.objects for update to authenticated
+  using (bucket_id = 'photos' and public.is_admin()) with check (bucket_id = 'photos' and public.is_admin());
+create policy "photos bucket: admins can delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'photos' and public.is_admin());
+
+-- ─── 5) Make yourself the admin (run AFTER creating your user) ───────────────
+-- Dashboard → Authentication → Users → "Add user" → "Create new user" (tick Auto Confirm),
+-- then run this with that same email. Run it as its own query.
+--
+--   insert into public.admins (user_id)
+--   select id from auth.users where email = 'you@example.com'
+--   on conflict do nothing;

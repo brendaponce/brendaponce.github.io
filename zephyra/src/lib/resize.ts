@@ -3,6 +3,8 @@
  * plus a smaller version for the wall. Re-encoding also strips hidden metadata such as the
  * GPS location stored inside phone photos, so it never ends up on a public site.
  */
+import { isEdited, render, type Edits } from "./edit";
+
 const FULL_EDGE = 3000;
 const THUMB_EDGE = 1200;
 const FULL_MAX_BYTES = 3_900_000; // keep each upload under the host's 4.5 MB request limit
@@ -44,8 +46,11 @@ async function fit(src: ImageBitmap, edge: number, maxBytes: number, qualities: 
   throw new Error("Image too large to upload");
 }
 
-export async function prepare(file: File): Promise<Prepared> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+export async function prepare(file: File, edits?: Edits | null): Promise<Prepared> {
+  const decoded = await createImageBitmap(file, { imageOrientation: "from-image" });
+  // With edits, bake them in first; the rest of the pipeline then treats the result as the photo.
+  const bitmap = edits && isEdited(edits) ? await createImageBitmap(render(decoded, edits, FULL_EDGE)) : decoded;
+  if (bitmap !== decoded) decoded.close();
   try {
     const full = await fit(bitmap, FULL_EDGE, FULL_MAX_BYTES, [0.92, 0.88, 0.84, 0.8, 0.75]);
     const thumb = await fit(bitmap, THUMB_EDGE, THUMB_MAX_BYTES, [0.86, 0.8, 0.72, 0.65]);

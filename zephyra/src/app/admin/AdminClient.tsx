@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { prepare } from "@/lib/resize";
+import { addPhoto, deletePhoto, updatePhoto } from "@/lib/photos-client";
+import { isEdited, type Edits } from "@/lib/edit";
+import Editor from "./Editor";
+import Viewer from "./Viewer";
 import SocialsForm from "./SocialsForm";
 import type { Photo, Socials } from "@/lib/types";
 
@@ -24,6 +27,7 @@ interface Staged {
   file: File;
   url: string;
   folder: string;
+  edits: Edits | null;
 }
 
 const fmt = (iso: string) =>
@@ -51,8 +55,7 @@ async function walk(entry: FileSystemEntry, dir: string, out: { file: File; fold
   }
 }
 
-export default function AdminClient({ initial, storage, socials }: { initial: Photo[]; storage: "local" | "supabase"; socials: Socials }) {
-  const router = useRouter();
+export default function AdminClient({ initial, socials, onSignOut }: { initial: Photo[]; socials: Socials; onSignOut: () => void }) {
   const [photos, setPhotos] = useState<Photo[]>(initial);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [over, setOver] = useState(false);
@@ -63,6 +66,9 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
   const [staged, setStaged] = useState<Staged[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>({}); // folder name → location text
   const [reading, setReading] = useState(false);
+  const [editing, setEditing] = useState<Staged | null>(null);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [socialsOpen, setSocialsOpen] = useState(false);
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const counter = useRef(0);
@@ -77,16 +83,17 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
   }, [toast]);
 
   useEffect(() => {
-    if (!confirm && !reviewing) return;
+    if (!confirm && !reviewing && !socialsOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || deleting) return;
-      if (confirm) setConfirm(null);
+      if (e.key !== "Escape" || deleting || editing || viewing !== null) return;
+      if (socialsOpen) setSocialsOpen(false);
+      else if (confirm) setConfirm(null);
       else cancelReview();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [confirm, reviewing, deleting]);
+  }, [confirm, reviewing, deleting, editing, socialsOpen, viewing]);
 
   const patchQueue = (key: number, p: Partial<QueueItem>) =>
     setQueue((q) => q.map((it) => (it.key === key ? { ...it, ...p } : it)));
@@ -98,7 +105,7 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
     if (!ok.length) return say("No photos found in that selection.", "err");
     if (skipped) say(`${skipped} file${skipped === 1 ? "" : "s"} skipped (not photos).`, "err");
     ok.sort((a, b) => a.file.name.localeCompare(b.file.name, undefined, { numeric: true }));
-    setStaged((cur) => [...cur, ...ok.map((p) => ({ id: ++counter.current, file: p.file, url: URL.createObjectURL(p.file), folder: p.folder }))]);
+    setStaged((cur) => [...cur, ...ok.map((p) => ({ id: ++counter.current, file: p.file, url: URL.createObjectURL(p.file), folder: p.folder, edits: null }))]);
     setLabels((cur) => {
       const next = { ...cur };
       for (const p of ok) if (!(p.folder in next)) next[p.folder] = prettyPlace(p.folder);
@@ -163,22 +170,16 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
       const key = items[i].key;
       patchQueue(key, { status: "working" });
       try {
-        const prep = await prepare(s.file);
-        const form = new FormData();
-        form.append("full", prep.full, "full.jpg");
-        form.append("thumb", prep.thumb, "thumb.jpg");
-        form.append("width", String(prep.width));
-        form.append("height", String(prep.height));
-        form.append("title", s.file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "));
-        form.append("location", (where[s.folder] ?? "").trim());
-        form.append("takenAt", new Date(s.file.lastModified || Date.now()).toISOString());
-        const res = await fetch("/api/photos", { method: "POST", body: form });
-        if (res.status === 401) {
-          router.refresh();
-          throw new Error("You were signed out");
-        }
-        if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "Upload failed");
-        const photo = (await res.json()) as Photo;
+        const prep = await prepare(s.file, s.edits);
+        const photo = await addPhoto({
+          full: prep.full,
+          thumb: prep.thumb,
+          width: prep.width,
+          height: prep.height,
+          title: s.file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "),
+          location: (where[s.folder] ?? "").trim(),
+          takenAt: new Date(s.file.lastModified || Date.now()).toISOString(),
+        });
         setPhotos((p) => [photo, ...p].sort((a, b) => b.takenAt.localeCompare(a.takenAt)));
         patchQueue(key, { status: "done" });
         ok++;
@@ -189,35 +190,33 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
       }
     }
     if (ok) say(ok === 1 ? "1 photo added" : `${ok} photos added`);
-    router.refresh();
   }
 
   async function save(p: Photo, field: "title" | "location", value: string) {
     const v = value.trim().slice(0, 80);
     if (v === p[field]) return;
-    const res = await fetch(`/api/photos/${p.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [field]: v }) });
-    if (res.ok) {
+    try {
+      await updatePhoto(p.id, { [field]: v });
       setPhotos((l) => l.map((x) => (x.id === p.id ? { ...x, [field]: v } : x)));
       setSaved(p.id);
       setTimeout(() => setSaved((s) => (s === p.id ? null : s)), 1500);
-    } else say(`Couldn’t save that ${field}.`, "err");
+    } catch {
+      say(`Couldn’t save that ${field}.`, "err");
+    }
   }
 
   async function remove() {
     if (!confirm) return;
     setDeleting(true);
-    const res = await fetch(`/api/photos/${confirm.id}`, { method: "DELETE" });
-    setDeleting(false);
-    if (res.ok) {
+    try {
+      await deletePhoto(confirm.id);
       setPhotos((l) => l.filter((x) => x.id !== confirm.id));
       say("Photo deleted");
-    } else say("Couldn’t delete that photo.", "err");
+    } catch {
+      say("Couldn’t delete that photo.", "err");
+    }
+    setDeleting(false);
     setConfirm(null);
-  }
-
-  async function logout() {
-    await fetch("/api/logout", { method: "POST" });
-    router.refresh();
   }
 
   // Review groups: one per folder, in the order they were picked.
@@ -241,7 +240,7 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
         <span className="adm-toptitle">Admin</span>
         <nav className="adm-nav">
           <Link href="/" target="_blank">View site ↗</Link>
-          <button onClick={logout}>Sign out</button>
+          <button onClick={onSignOut}>Sign out</button>
         </nav>
       </header>
 
@@ -250,10 +249,16 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
           <div>
             <h1 className="adm-title">Photos</h1>
             <p className="adm-sub">
-              {photos.length} {photos.length === 1 ? "photo" : "photos"} · stored {storage === "local" ? "on this computer" : "online"}
+              {photos.length} {photos.length === 1 ? "photo" : "photos"} · stored online
             </p>
           </div>
           <div className="adm-headbtns">
+            <button className="adm-btn adm-iconbtn" onClick={() => setSocialsOpen(true)} title="Social links" aria-label="Edit social links">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+                <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+              </svg>
+            </button>
             <button className="adm-btn" onClick={() => folder.current?.click()}>Upload a folder</button>
             <button className="adm-btn primary" onClick={() => files.current?.click()}>+ Add photos</button>
           </div>
@@ -303,9 +308,6 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
           </section>
         )}
 
-        <h2 className="adm-section">Social links</h2>
-        <SocialsForm initial={socials} />
-
         <h2 className="adm-section">Library</h2>
         {photos.length === 0 ? (
           <div className="adm-empty">
@@ -316,10 +318,10 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
           <ul className="adm-grid">
             {photos.map((p) => (
               <li className="adm-card-photo" key={p.id}>
-                <a className="adm-thumb" href={p.fullUrl} target="_blank" rel="noreferrer" aria-label={`Open ${p.title || "photo"} full size`}>
+                <button className="adm-thumb" onClick={() => setViewing(photos.indexOf(p))} aria-label={`View ${p.title || "photo"}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={p.thumbUrl} alt={p.title || "Photograph"} loading="lazy" />
-                </a>
+                </button>
                 <button className="adm-del" onClick={() => setConfirm(p)} aria-label={`Delete ${p.title || "photo"}`} title="Delete">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" /></svg>
                 </button>
@@ -390,6 +392,8 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={s.url} alt={s.file.name} loading="lazy" decoding="async" />
                           <button onClick={() => removeStaged(s.id)} aria-label={`Remove ${s.file.name}`} title="Remove">✕</button>
+                          <button className="adm-edit-btn" onClick={() => setEditing(s)} aria-label={`Edit ${s.file.name}`} title="Edit">Edit</button>
+                          {s.edits && isEdited(s.edits) && <em className="adm-edited">Edited</em>}
                           <span>{s.file.name}</span>
                         </li>
                       ))}
@@ -408,6 +412,41 @@ export default function AdminClient({ initial, storage, socials }: { initial: Ph
             </footer>
           </div>
         </div>
+      )}
+
+      {socialsOpen && (
+        <div className="adm-modal" role="presentation" onClick={(e) => e.target === e.currentTarget && setSocialsOpen(false)}>
+          <div className="adm-dialog adm-socials-dialog" role="dialog" aria-modal="true" aria-labelledby="soc-t">
+            <header>
+              <h3 id="soc-t">Social links</h3>
+              <button className="adm-btn ghost" onClick={() => setSocialsOpen(false)} aria-label="Close">✕</button>
+            </header>
+            <p>Shown on the site. Type a username or paste a link. Leave one empty to hide it.</p>
+            <SocialsForm initial={socials} />
+          </div>
+        </div>
+      )}
+
+      {viewing !== null && photos.length > 0 && (
+        <Viewer
+          photos={photos}
+          index={viewing}
+          onIndex={setViewing}
+          onClose={() => setViewing(null)}
+          onChanged={(ph) => { setPhotos((l) => l.map((x) => (x.id === ph.id ? ph : x))); say("Edit saved"); }}
+        />
+      )}
+
+      {editing && (
+        <Editor
+          file={editing.file}
+          initial={editing.edits}
+          onCancel={() => setEditing(null)}
+          onApply={(edits) => {
+            setStaged((cur) => cur.map((x) => (x.id === editing.id ? { ...x, edits: isEdited(edits) ? edits : null } : x)));
+            setEditing(null);
+          }}
+        />
       )}
 
       {confirm && (

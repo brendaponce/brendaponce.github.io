@@ -1,61 +1,51 @@
 # Zephyra
 
 A black, minimal photo site. Visitors see one big masonry wall of your photos; only you can
-add, rename or delete them, from a password-protected page at `/admin`.
+add, edit or delete them, from `/admin`.
 
-- **Framework:** Next.js (React + TypeScript)
-- **Font:** Jost, bundled with the site
-- **Photos:** stored in Supabase (free tier is plenty to start)
-- **Hosting:** Vercel (free tier)
+- **Framework:** Next.js, exported as a static site (React + TypeScript)
+- **Hosting:** GitHub Pages
+- **Photos, settings and your admin login:** Supabase (free tier)
 
 ## How it works
 
+There is no server. The site is plain files on GitHub Pages, and the visitor's browser talks to
+Supabase directly with a *publishable* key. Security lives in the database
+([supabase/schema.sql](supabase/schema.sql)): everyone can read photos, only users listed in the
+`admins` table can upload, edit or delete.
+
 | Where | What |
 | --- | --- |
-| `/` | The public wall. Click a photo to view it full screen (← → keys, Esc). |
-| `/admin` | Log in with your password, drag photos in, edit titles, delete. |
-| `src/app/api/*` | The server code: login, upload, rename, delete. |
-| `src/lib/resize.ts` | Runs in your browser: makes each photo sharp (up to 3000 px), small enough to upload, and **removes hidden location data** (GPS) from it. |
-| `src/lib/store-*.ts` | Where photos are saved: a local folder while developing, Supabase when live. |
+| `/` | The public wall. Click a photo for the viewer (← → keys, filmstrip, slideshow, fullscreen). |
+| `/admin` | Sign in with your Supabase account, upload photos, edit them, set social links. |
+| `src/lib/photos-client.ts` | Every read and write to Supabase. |
+| `src/lib/edit.ts` | Brightness, contrast, crop, etc., applied in your browser before upload. |
+| `src/lib/resize.ts` | Shrinks each photo and strips hidden location (GPS) data. Originals are never uploaded. |
 
-## Try it on your own computer
-
-You need [Node.js](https://nodejs.org) 20 or newer.
+## Run it on your computer
 
 ```bash
 cd zephyra
-cp .env.example .env.local      # then open .env.local and set ADMIN_PASSWORD
+cp .env.example .env.local   # fill in the Supabase URL and publishable key
 npm install
-npm run dev                     # open http://localhost:3000 and http://localhost:3000/admin
+npm run dev                  # http://localhost:3000 and /admin
 ```
 
-Leave the two `SUPABASE_` lines empty for now. Photos are then saved in a `.data` folder that
-is ignored by git.
+## Deploy (GitHub Pages)
 
-## Put it online (one-time setup, about 15 minutes)
+The workflow in `.github/workflows/deploy.yml` builds and publishes on every push to `master`
+that touches `zephyra/`. One-time setup:
 
-### 1. Create the photo storage (Supabase)
-1. Make a free account at <https://supabase.com> and click **New project**. Pick any name and a strong database password.
-2. When it finishes, open **SQL Editor → New query**, paste everything from `supabase/schema.sql`, and click **Run**.
-3. Open **Project Settings → API**. Copy two things:
-   - **Project URL** → this is your `SUPABASE_URL`
-   - **service_role key** (under "Project API keys") → this is your `SUPABASE_SERVICE_ROLE_KEY`
-   Treat the service_role key like a password. Never put it in a file you commit.
+1. **Repo → Settings → Pages → Build and deployment → Source: GitHub Actions.**
+2. **Repo → Settings → Secrets and variables → Actions → Variables** → add two *repository variables*:
+   `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (same values as `.env.local`).
+3. **Supabase → Authentication → URL Configuration:** set *Site URL* to `https://brendaponce.github.io`.
+4. Push to `master` (or run the workflow from the Actions tab).
 
-### 2. Publish the website (Vercel)
-1. Make a free account at <https://vercel.com> and sign in with GitHub.
-2. Click **Add New → Project** and pick this repository.
-3. Set **Root Directory** to `zephyra`.
-4. Open **Environment Variables** and add these four:
-   - `ADMIN_PASSWORD`: the password you will use to log in
-   - `SESSION_SECRET`: a long random string. Make one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
-   - `SUPABASE_URL`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-5. Click **Deploy**. When it is done, open `your-site.vercel.app/admin`, log in, and add photos.
+Never put a Supabase *secret* key or the legacy `service_role` key in this repo or in these variables.
 
-You can connect your own domain name later under the project's **Settings → Domains**.
+## Supabase one-time setup
 
-## Good to know
-- Each photo is re-saved at up to 3000 px on its long edge (at the highest quality that fits), plus a smaller 1200 px copy for the wall. Your original files are never uploaded.
-- Logging in lasts 30 days on a device. Anyone with the password can upload, so keep it long and private.
-- To change the password, change `ADMIN_PASSWORD` in Vercel and redeploy.
+Run `supabase/schema.sql` in the SQL Editor, create your user under Authentication → Users
+(tick *Auto Confirm*), add yourself to `admins` with the query at the bottom of the schema, and turn
+off new signups.

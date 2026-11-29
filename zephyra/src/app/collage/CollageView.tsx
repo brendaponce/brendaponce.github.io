@@ -1,5 +1,10 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import localFont from "next/font/local";
-import { listPublicPhotos } from "@/lib/public-photos";
+import { listPhotos } from "@/lib/photos-client";
+import { supabaseConfigured } from "@/lib/supabase-browser";
+import type { Photo } from "@/lib/types";
 import "./collage.css";
 
 const rothwell = localFont({ src: "../fonts/rothwell/Rothwell.otf", variable: "--font-rothwell", display: "swap" });
@@ -27,17 +32,19 @@ const LAYOUTS = {
   },
 } as const;
 
-export default async function CollageView({ variant }: { variant: keyof typeof LAYOUTS }) {
+export default function CollageView({ variant }: { variant: keyof typeof LAYOUTS }) {
   const layout = LAYOUTS[variant];
-  const all = await listPublicPhotos();
+  const [all, setAll] = useState<Photo[]>([]);
+  useEffect(() => {
+    if (supabaseConfigured) listPhotos().then(setAll).catch(() => {});
+  }, []);
   // four photos spread across the folder; swap these indexes to pick different ones
   const pick = [0, 4, 8, 12].map((i) => all[i % Math.max(all.length, 1)]).filter(Boolean);
-  const src = (id: string) => `/_next/image?url=${encodeURIComponent("/" + id.split(":")[0])}&w=2048&q=75`;
 
   return (
     <main className={`col ${rothwell.variable}`}>
       {pick.map((p, i) => (
-        <div key={p.id} className="shard" style={{ backgroundImage: `url(${src(p.id)})`, clipPath: layout.shards[i] }} />
+        <div key={p.id} className="shard" style={{ backgroundImage: `url(${p.fullUrl})`, clipPath: layout.shards[i] }} />
       ))}
 
       {/* thin black "sword cuts" between the shards, same width at any angle */}
