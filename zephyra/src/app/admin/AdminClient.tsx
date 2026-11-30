@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { prepare } from "@/lib/resize";
-import { addPhoto, deletePhoto, updatePhoto } from "@/lib/photos-client";
+import { makeWallImage, prepare } from "@/lib/resize";
+import { addPhoto, deletePhoto, rebuildWallImage, updatePhoto } from "@/lib/photos-client";
 import { isEdited, type Edits } from "@/lib/edit";
 import Editor from "./Editor";
 import Viewer from "./Viewer";
@@ -87,6 +87,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
   const [editing, setEditing] = useState<Staged | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const [socialsOpen, setSocialsOpen] = useState(false);
+  const [sharpen, setSharpen] = useState<{ done: number; total: number } | null>(null);
   const [target, setTarget] = useState<Collection>("main"); // where the next upload goes; always starts on the main page
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
@@ -233,6 +234,25 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
     }
   }
 
+  /** One-time: rebuild every photo's wall image at the sharper size (older uploads have the small version). */
+  async function sharpenAll() {
+    const list = [...photos];
+    if (!list.length || sharpen) return;
+    let failed = 0;
+    setSharpen({ done: 0, total: list.length });
+    for (let i = 0; i < list.length; i++) {
+      try {
+        const updated = await rebuildWallImage(list[i].id, makeWallImage);
+        setPhotos((cur) => cur.map((x) => (x.id === updated.id ? updated : x)));
+      } catch {
+        failed++;
+      }
+      setSharpen({ done: i + 1, total: list.length });
+    }
+    setSharpen(null);
+    say(failed ? `Sharpened ${list.length - failed}, ${failed} failed. Run it again to retry.` : `Wall images sharpened for ${list.length} photos`, failed ? "err" : "ok");
+  }
+
   async function remove() {
     if (!confirm) return;
     setDeleting(true);
@@ -338,7 +358,14 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
           </section>
         )}
 
-        <h2 className="adm-section">{target === "prints" ? "Prints library" : "Library"} · {shown.length}</h2>
+        <div className="adm-sechead">
+          <h2 className="adm-section">{target === "prints" ? "Prints library" : "Library"} · {shown.length}</h2>
+          {photos.length > 0 && (
+            <button className="adm-link" onClick={sharpenAll} disabled={!!sharpen} title="Rebuilds the wall version of every photo at a higher quality (one-time, for photos uploaded before this update)">
+              {sharpen ? `Sharpening ${sharpen.done} / ${sharpen.total}…` : "Sharpen wall images"}
+            </button>
+          )}
+        </div>
         {shown.length === 0 ? (
           <div className="adm-empty">
             <p>{target === "prints" ? "No prints yet" : "No photos yet"}</p>

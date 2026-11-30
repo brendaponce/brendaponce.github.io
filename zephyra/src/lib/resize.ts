@@ -6,9 +6,12 @@
 import { isEdited, render, type Edits } from "./edit";
 
 const FULL_EDGE = 3000;
-const THUMB_EDGE = 1200;
-const FULL_MAX_BYTES = 3_900_000; // keep each upload under the host's 4.5 MB request limit
-const THUMB_MAX_BYTES = 550_000;
+// The wall shows photos up to ~850 CSS px wide per column, which is ~1700 px on a retina screen,
+// so the wall version needs real resolution and gentle compression to look as sharp as the viewer.
+const THUMB_EDGE = 2000;
+const FULL_MAX_BYTES = 9_000_000; // the storage bucket allows 15 MB per file
+const THUMB_MAX_BYTES = 1_300_000;
+const THUMB_QUALITIES = [0.9, 0.86, 0.82, 0.76, 0.7];
 
 export interface Prepared {
   full: Blob;
@@ -53,8 +56,18 @@ export async function prepare(file: File, edits?: Edits | null): Promise<Prepare
   if (bitmap !== decoded) decoded.close();
   try {
     const full = await fit(bitmap, FULL_EDGE, FULL_MAX_BYTES, [0.92, 0.88, 0.84, 0.8, 0.75]);
-    const thumb = await fit(bitmap, THUMB_EDGE, THUMB_MAX_BYTES, [0.86, 0.8, 0.72, 0.65]);
+    const thumb = await fit(bitmap, THUMB_EDGE, THUMB_MAX_BYTES, THUMB_QUALITIES);
     return { full: full.blob, thumb: thumb.blob, width: full.w, height: full.h };
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Makes a fresh wall-sized version from an already-stored photo (used to sharpen older uploads). */
+export async function makeWallImage(source: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(source, { imageOrientation: "from-image" });
+  try {
+    return (await fit(bitmap, THUMB_EDGE, THUMB_MAX_BYTES, THUMB_QUALITIES)).blob;
   } finally {
     bitmap.close();
   }

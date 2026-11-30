@@ -154,3 +154,29 @@ export async function replacePhotoImage(id: string, img: { full: Blob; thumb: Bl
   await files.remove([old.full_path, old.thumb_path]); // only after the new ones are safely in place
   return toPhoto(data[0] as Row);
 }
+
+/**
+ * Admin only: rebuild a photo's wall image from its stored full-size file, at the current (sharper) wall
+ * settings. A new file name is used because the old one is cached for a year.
+ */
+export async function rebuildWallImage(id: string, makeWall: (full: Blob) => Promise<Blob>): Promise<Photo> {
+  const db = supabase();
+  const files = db.storage.from(BUCKET);
+  const { data: row, error: e0 } = await db.from("photos").select("full_path, thumb_path").eq("id", id).single();
+  if (e0 || !row) throw new Error(e0?.message ?? "Photo not found");
+
+  const res = await fetch(url(row.full_path));
+  if (!res.ok) throw new Error("Couldn't load the full-size photo");
+  const wall = await makeWall(await res.blob());
+
+  const thumbKey = `${id}-${Date.now()}-thumb.jpg`;
+  const up = await files.upload(thumbKey, wall, { contentType: "image/jpeg", cacheControl: "31536000", upsert: false });
+  if (up.error) throw new Error(up.error.message);
+  const { data, error } = await db.from("photos").update({ thumb_path: thumbKey }).eq("id", id).select("*");
+  if (error || !data?.length) {
+    await files.remove([thumbKey]);
+    throw new Error(error?.message ?? "Not allowed or not found");
+  }
+  await files.remove([row.thumb_path]);
+  return toPhoto(data[0] as Row);
+}

@@ -253,3 +253,6 @@ a{color:inherit}
 .adm-tag.prints{border-color:var(--pink);color:var(--pink)}
 .adm-drop-sub b{color:var(--cloud);font-weight:inherit}
 .adm-review-head .adm-dest{margin:12px 0 0}
+
+.adm-sechead{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
+.adm-sechead .adm-link[disabled]{opacity:.5;cursor:wait}
