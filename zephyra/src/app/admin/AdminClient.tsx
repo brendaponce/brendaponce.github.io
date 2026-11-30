@@ -99,6 +99,9 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
     [photos],
   );
 
+  // The library below follows the Main page / Prints switch.
+  const shown = useMemo(() => photos.filter((p) => p.collection === target), [photos, target]);
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 4000);
@@ -335,17 +338,17 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
           </section>
         )}
 
-        <h2 className="adm-section">Library</h2>
-        {photos.length === 0 ? (
+        <h2 className="adm-section">{target === "prints" ? "Prints library" : "Library"} · {shown.length}</h2>
+        {shown.length === 0 ? (
           <div className="adm-empty">
-            <p>No photos yet</p>
-            <span>Add photos or a folder above and they’ll appear here.</span>
+            <p>{target === "prints" ? "No prints yet" : "No photos yet"}</p>
+            <span>Add photos or a folder above and they’ll appear here, on {COLLECTION_LABEL[target]}.</span>
           </div>
         ) : (
           <ul className="adm-grid">
-            {photos.map((p) => (
+            {shown.map((p) => (
               <li className="adm-card-photo" key={p.id}>
-                <button className="adm-thumb" onClick={() => setViewing(photos.indexOf(p))} aria-label={`View ${p.title || "photo"}`}>
+                <button className="adm-thumb" onClick={() => setViewing(shown.indexOf(p))} aria-label={`View ${p.title || "photo"}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={p.thumbUrl} alt={p.title || "Photograph"} loading="lazy" />
                 </button>
@@ -458,9 +461,9 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
         </div>
       )}
 
-      {viewing !== null && photos.length > 0 && (
+      {viewing !== null && shown.length > 0 && (
         <Viewer
-          photos={photos}
+          photos={shown}
           index={viewing}
           onIndex={setViewing}
           onClose={() => setViewing(null)}
