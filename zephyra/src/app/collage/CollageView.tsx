@@ -36,7 +36,7 @@ export default function CollageView({ variant }: { variant: keyof typeof LAYOUTS
   const layout = LAYOUTS[variant];
   const [all, setAll] = useState<Photo[]>([]);
   useEffect(() => {
-    if (supabaseConfigured) listPhotos().then(setAll).catch(() => {});
+    if (supabaseConfigured) listPhotos("main").then(setAll).catch(() => {});
   }, []);
   // four photos spread across the folder; swap these indexes to pick different ones
   const pick = [0, 4, 8, 12].map((i) => all[i % Math.max(all.length, 1)]).filter(Boolean);

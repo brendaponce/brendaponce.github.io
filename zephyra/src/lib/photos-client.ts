@@ -1,9 +1,10 @@
 import { BUCKET, supabase } from "./supabase-browser";
 import { cleanSocials } from "./socials";
-import type { Photo, Settings, Socials } from "./types";
+import { isCollection, type Collection, type Photo, type Settings, type Socials } from "./types";
 
 interface Row {
   id: string;
+  collection?: string | null; // missing until the database has been updated; treated as "main"
   title: string;
   location: string | null;
   taken_at: string;
@@ -17,6 +18,7 @@ const url = (key: string) => supabase().storage.from(BUCKET).getPublicUrl(key).d
 
 const toPhoto = (r: Row): Photo => ({
   id: r.id,
+  collection: isCollection(r.collection) ? r.collection : "main",
   title: r.title,
   location: r.location ?? "",
   takenAt: r.taken_at,
@@ -26,18 +28,25 @@ const toPhoto = (r: Row): Photo => ({
   thumbUrl: url(r.thumb_path),
 });
 
-/** Everyone can read photos; row-level security only restricts writing. */
-export async function listPhotos(): Promise<Photo[]> {
+/**
+ * Everyone can read photos; row-level security only restricts writing. Pass a collection to get only that
+ * page's photos; leave it out to get everything (the admin does this). The filtering happens here rather
+ * than in the query on purpose: the site keeps working even before the `collection` column exists in the
+ * database, treating every existing photo as "main".
+ */
+export async function listPhotos(collection?: Collection): Promise<Photo[]> {
   const { data, error } = await supabase()
     .from("photos")
     .select("*")
     .order("taken_at", { ascending: false })
     .order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
-  return (data as Row[]).map(toPhoto);
+  const all = (data as Row[]).map(toPhoto);
+  return collection ? all.filter((p) => p.collection === collection) : all;
 }
 
 export interface NewPhoto {
+  collection: Collection;
   title: string;
   location: string;
   takenAt: string;
@@ -67,6 +76,9 @@ export async function addPhoto(p: NewPhoto): Promise<Photo> {
     .from("photos")
     .insert({
       id,
+      // "main" is the column's default, so it is only sent for prints. That keeps ordinary uploads working
+      // even if the database update (supabase/schema.sql) hasn't been run yet.
+      ...(p.collection === "prints" ? { collection: "prints" } : {}),
       title: p.title.slice(0, 80),
       location: p.location.slice(0, 80),
       taken_at: p.takenAt,

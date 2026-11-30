@@ -17,7 +17,8 @@ Supabase directly with a *publishable* key. Security lives in the database
 | Where | What |
 | --- | --- |
 | `/` | The public wall. Click a photo for the viewer (← → keys, filmstrip, slideshow, fullscreen). |
-| `/admin` | Sign in with your Supabase account, upload photos, edit them, set social links. |
+| `/prints` | A second wall, same style, for your prints. Shows “Coming soon” until you upload some. |
+| `/admin` | Sign in with your Supabase account, upload photos, edit them, set social links. Pick **Main page** or **Prints** with the “Upload to” switch before you add photos. |
 | `src/lib/photos-client.ts` | Every read and write to Supabase. |
 | `src/lib/edit.ts` | Brightness, contrast, crop, etc., applied in your browser before upload. |
 | `src/lib/resize.ts` | Shrinks each photo and strips hidden location (GPS) data. Originals are never uploaded. |
@@ -49,3 +50,14 @@ Never put a Supabase *secret* key or the legacy `service_role` key in this repo 
 Run `supabase/schema.sql` in the SQL Editor, create your user under Authentication → Users
 (tick *Auto Confirm*), add yourself to `admins` with the query at the bottom of the schema, and turn
 off new signups.
+
+### Two pages: Main and Prints
+
+Every photo belongs to one page, stored in the `collection` column of the `photos` table (`main` or
+`prints`). In `/admin`, the **Upload to** switch decides where new photos go, it starts on *Main page*
+each time, and the review step before uploading shows the destination again. Each photo in the Library
+carries a tag showing which page it is on.
+
+**If you set Supabase up before this existed, run `supabase/schema.sql` again** (it is safe to re-run). It
+adds the `collection` column; your existing photos stay on the main page. The site keeps working before
+you do, but uploads to Prints will fail until you have.

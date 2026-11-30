@@ -8,11 +8,12 @@ import { isEdited, type Edits } from "@/lib/edit";
 import Editor from "./Editor";
 import Viewer from "./Viewer";
 import SocialsForm from "./SocialsForm";
-import type { Photo, Socials } from "@/lib/types";
+import { COLLECTIONS, COLLECTION_LABEL, type Collection, type Photo, type Socials } from "@/lib/types";
 
 interface QueueItem {
   key: number;
   name: string;
+  to: Collection; // which page this photo is being uploaded to
   status: "waiting" | "working" | "done" | "fail";
   note?: string;
 }
@@ -55,6 +56,23 @@ async function walk(entry: FileSystemEntry, dir: string, out: { file: File; fold
   }
 }
 
+/** The "where do these photos go?" switch: Main page or Prints. */
+function Destination({ value, onChange, counts }: { value: Collection; onChange: (c: Collection) => void; counts?: Record<Collection, number> }) {
+  return (
+    <div className="adm-dest" role="radiogroup" aria-label="Upload to">
+      <span className="adm-dest-label">Upload to</span>
+      <div className="adm-seg">
+        {COLLECTIONS.map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={value === c} className={value === c ? "on" : ""} onClick={() => onChange(c)}>
+            {COLLECTION_LABEL[c]}
+            {counts && <i>{counts[c]}</i>}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function AdminClient({ initial, socials, onSignOut }: { initial: Photo[]; socials: Socials; onSignOut: () => void }) {
   const [photos, setPhotos] = useState<Photo[]>(initial);
   const [queue, setQueue] = useState<QueueItem[]>([]);
@@ -69,12 +87,17 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
   const [editing, setEditing] = useState<Staged | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const [socialsOpen, setSocialsOpen] = useState(false);
+  const [target, setTarget] = useState<Collection>("main"); // where the next upload goes; always starts on the main page
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const counter = useRef(0);
 
   const say = (text: string, kind: Toast["kind"] = "ok") => setToast({ id: ++counter.current, text, kind });
   const reviewing = staged.length > 0;
+  const counts = useMemo<Record<Collection, number>>(
+    () => ({ main: photos.filter((p) => p.collection === "main").length, prints: photos.filter((p) => p.collection === "prints").length }),
+    [photos],
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -160,9 +183,10 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
   async function upload() {
     const list = staged;
     const where = labels;
+    const dest = target; // fixed now, so flipping the switch mid-upload can't send later photos elsewhere
     setStaged([]);
     setLabels({});
-    const items = list.map((s) => ({ key: ++counter.current, name: s.file.name, status: "waiting" as const }));
+    const items = list.map((s) => ({ key: ++counter.current, name: s.file.name, to: dest, status: "waiting" as const }));
     setQueue((q) => [...items, ...q]);
     let ok = 0;
     for (let i = 0; i < list.length; i++) {
@@ -172,6 +196,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
       try {
         const prep = await prepare(s.file, s.edits);
         const photo = await addPhoto({
+          collection: dest,
           full: prep.full,
           thumb: prep.thumb,
           width: prep.width,
@@ -189,7 +214,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
         URL.revokeObjectURL(s.url);
       }
     }
-    if (ok) say(ok === 1 ? "1 photo added" : `${ok} photos added`);
+    if (ok) say(ok === 1 ? `1 photo added to ${COLLECTION_LABEL[dest]}` : `${ok} photos added to ${COLLECTION_LABEL[dest]}`);
   }
 
   async function save(p: Photo, field: "title" | "location", value: string) {
@@ -249,7 +274,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
           <div>
             <h1 className="adm-title">Photos</h1>
             <p className="adm-sub">
-              {photos.length} {photos.length === 1 ? "photo" : "photos"} · stored online
+              {photos.length} {photos.length === 1 ? "photo" : "photos"} · {counts.main} on the main page · {counts.prints} in prints · stored online
             </p>
           </div>
           <div className="adm-headbtns">
@@ -264,6 +289,8 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
           </div>
         </section>
 
+        <Destination value={target} onChange={setTarget} counts={counts} />
+
         <div
           className={"adm-drop" + (over ? " over" : "")}
           role="button"
@@ -276,7 +303,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
         >
           <span className="adm-drop-icon" aria-hidden>↑</span>
           <span className="adm-drop-main">{reading ? "Reading folder…" : over ? "Drop to review" : "Drag photos or a folder here, or click to browse"}</span>
-          <span className="adm-drop-sub">A folder’s name becomes the location · you review everything before it uploads</span>
+          <span className="adm-drop-sub">Going to <b>{COLLECTION_LABEL[target]}</b> · A folder’s name becomes the location · you review everything before it uploads</span>
         </div>
         <input ref={files} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files) fromFileList(e.target.files); e.target.value = ""; }} />
         <input
@@ -300,7 +327,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
                   <span className="adm-q-name">{it.name}</span>
                   <span className="adm-q-state">
                     {it.status === "working" && <i className="adm-spin" aria-hidden />}
-                    {it.status === "fail" ? it.note : it.status === "done" ? "Added ✓" : it.status === "working" ? "Uploading" : "Waiting"}
+                    {it.status === "fail" ? it.note : it.status === "done" ? `Added to ${COLLECTION_LABEL[it.to]} ✓` : it.status === "working" ? "Uploading" : "Waiting"}
                   </span>
                 </li>
               ))}
@@ -346,7 +373,10 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
                       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
                     />
                   </label>
-                  <span className="adm-date">{saved === p.id ? "Saved ✓" : fmt(p.takenAt)}</span>
+                  <div className="adm-foot">
+                    <span className="adm-date">{saved === p.id ? "Saved ✓" : fmt(p.takenAt)}</span>
+                    <span className={"adm-tag " + p.collection}>{COLLECTION_LABEL[p.collection]}</span>
+                  </div>
                 </div>
               </li>
             ))}
@@ -361,6 +391,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
               <div>
                 <h2 id="rv-t">Review before uploading</h2>
                 <p>{staged.length} photo{staged.length === 1 ? "" : "s"} in {groups.length} group{groups.length === 1 ? "" : "s"}. Check each location, edit it if it’s wrong, or remove photos you don’t want.</p>
+                <Destination value={target} onChange={setTarget} />
               </div>
               <button className="adm-btn ghost" onClick={cancelReview}>Cancel</button>
             </header>
@@ -407,7 +438,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
               <span>{unlabeled > 0 ? `${unlabeled} photo${unlabeled === 1 ? "" : "s"} will have no location` : "All photos have a location"}</span>
               <div className="adm-actions">
                 <button className="adm-btn ghost" onClick={cancelReview}>Cancel</button>
-                <button className="adm-btn primary" onClick={upload}>Upload {staged.length} photo{staged.length === 1 ? "" : "s"}</button>
+                <button className="adm-btn primary" onClick={upload}>Upload {staged.length} photo{staged.length === 1 ? "" : "s"} to {COLLECTION_LABEL[target]}</button>
               </div>
             </footer>
           </div>

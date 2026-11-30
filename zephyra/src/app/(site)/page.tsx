@@ -1,5 +1,5 @@
 import FinalGallery from "./FinalGallery";
 
 export default function FinalHome() {
-  return <FinalGallery />;
+  return <FinalGallery collection="main" />;
 }

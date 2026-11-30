@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listPhotos } from "@/lib/photos-client";
 import { supabaseConfigured } from "@/lib/supabase-browser";
-import type { Photo } from "@/lib/types";
+import type { Collection, Photo } from "@/lib/types";
 
 /** Frame shapes (width / height) the wall mixes: tall, square, wide. */
 const SHAPES = [3 / 4, 3 / 2, 1, 2 / 3, 5 / 4, 4 / 5, 16 / 10];
@@ -67,8 +67,11 @@ function fit(photo: Photo, vw: number, vh: number): Box {
 }
 const boxOf = (r: DOMRect): Box => ({ left: r.left, top: r.top, width: r.width, height: r.height });
 
-/** Rounded masonry wall with a full-screen viewer. Photos come from Supabase and refresh when the tab regains focus. */
-export default function FinalGallery() {
+/**
+ * Rounded masonry wall with a full-screen viewer. Photos come from Supabase and refresh when the tab regains focus.
+ * `collection` picks which page's photos to show (main wall or prints); `empty` is what to show when there are none.
+ */
+export default function FinalGallery({ collection = "main", empty }: { collection?: Collection; empty?: React.ReactNode }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
@@ -96,7 +99,7 @@ export default function FinalGallery() {
     if (!supabaseConfigured) return setReady(true);
     const load = async () => {
       try {
-        const next = await listPhotos();
+        const next = await listPhotos(collection);
         setPhotos((cur) => (cur.map((p) => p.id).join("|") === next.map((p) => p.id).join("|") ? cur : next));
       } catch {}
       setReady(true);
@@ -105,7 +108,7 @@ export default function FinalGallery() {
     const onVisible = () => !document.hidden && load();
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, []);
+  }, [collection]);
 
   const viewport = () => ({ vw: window.innerWidth, vh: window.innerHeight });
   /** Room kept free at the bottom of the viewer for the filmstrip. */
@@ -234,7 +237,7 @@ export default function FinalGallery() {
   }, [open, photos]);
 
   if (!ready) return null;
-  if (!photos.length) return <p className="fempty">No photographs yet</p>;
+  if (!photos.length) return empty ?? <p className="fempty">No photographs yet</p>;
   const current = open === null ? null : photos[open];
 
   return (
