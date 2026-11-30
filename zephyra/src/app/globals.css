@@ -238,3 +238,18 @@ a{color:inherit}
 .adm-view-note{font-style:normal;color:#ff8a8f;margin-right:6px}
 .adm-view-saving{position:fixed;inset:0;z-index:120;display:grid;place-items:center;background:rgba(0,0,0,.6);color:var(--cloud);font-size:15px;letter-spacing:.1em}
 .adm-view-top button[disabled]{opacity:.4;cursor:wait}
+
+/* Admin: "Upload to" switch (Main page / Prints) and the page tag on each photo card */
+.adm-dest{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 14px}
+.adm-dest-label{font-size:12px;letter-spacing:.16em;color:var(--mut)}
+.adm-seg{display:inline-flex;border:1px solid var(--bd2);border-radius:999px;padding:3px;background:var(--sf)}
+.adm-seg button{display:inline-flex;align-items:center;gap:8px;font:inherit;font-size:14px;letter-spacing:.08em;padding:9px 18px;border:0;border-radius:999px;background:none;color:#cfcfcf;cursor:pointer;transition:background .15s,color .15s}
+.adm-seg button:hover{color:var(--cloud)}
+.adm-seg button.on{background:var(--cloud);color:#000}
+.adm-seg button i{font-style:normal;font-size:11px;opacity:.6}
+.adm-seg button:focus-visible{outline:2px solid var(--cloud);outline-offset:2px}
+.adm-foot{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.adm-tag{font-size:10px;letter-spacing:.14em;padding:3px 8px;border-radius:999px;border:1px solid var(--bd2);color:var(--mut);margin-top:4px}
+.adm-tag.prints{border-color:var(--pink);color:var(--pink)}
+.adm-drop-sub b{color:var(--cloud);font-weight:inherit}
+.adm-review-head .adm-dest{margin:12px 0 0}

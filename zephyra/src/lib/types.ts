@@ -1,3 +1,9 @@
+/** The two photo pages. A photo belongs to exactly one: the main wall (/) or the prints page (/prints). */
+export const COLLECTIONS = ["main", "prints"] as const;
+export type Collection = (typeof COLLECTIONS)[number];
+export const COLLECTION_LABEL: Record<Collection, string> = { main: "Main page", prints: "Prints" };
+export const isCollection = (v: unknown): v is Collection => v === "main" || v === "prints";
+
 /** A photo as stored (keys point at files in storage). */
 export interface PhotoRecord {
   id: string;
@@ -14,6 +20,7 @@ export interface PhotoRecord {
 /** A photo as the browser sees it (keys turned into URLs). */
 export interface Photo {
   id: string;
+  collection: Collection;
   title: string;
   location: string;
   takenAt: string;

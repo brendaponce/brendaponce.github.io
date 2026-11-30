@@ -21,6 +21,13 @@ create table if not exists public.photos (
 alter table public.photos add column if not exists location text not null default '';
 create index if not exists photos_taken_at_idx on public.photos (taken_at desc, created_at desc);
 
+-- Which page a photo belongs to: 'main' (the home wall) or 'prints' (the /prints page).
+-- Every photo that already exists stays on 'main'. The site works before this runs (it treats a
+-- missing column as 'main'), but uploading to Prints needs it.
+alter table public.photos add column if not exists collection text not null default 'main';
+alter table public.photos drop constraint if exists photos_collection_check;
+alter table public.photos add constraint photos_collection_check check (collection in ('main', 'prints'));
+
 -- Site settings (social links). One row per setting.
 create table if not exists public.settings (
   key    text primary key,
