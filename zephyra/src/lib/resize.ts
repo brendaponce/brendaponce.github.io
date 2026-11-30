@@ -11,8 +11,16 @@ const FULL_EDGE = 3000;
 const THUMB_EDGE = 2000;
 const FULL_MAX_BYTES = 9_000_000; // the storage bucket allows 15 MB per file
 const THUMB_MAX_BYTES = 1_300_000;
-/** Prints are for sale, so only a web-sized copy is ever published: too small to make a good print from. */
-export const PRINT_EDGE = 1200;
+/**
+ * Prints are published at full web quality (the biggest size the site stores) and protected by the
+ * watermark. To trade some quality for safety, lower this: ~1600 is sharp on screens but prints poorly.
+ */
+export const PRINT_EDGE = 3000;
+const BEST_FULL_QUALITIES = [0.96, 0.94, 0.92, 0.88, 0.84];
+const BEST_THUMB_QUALITIES = [0.94, 0.92, 0.9, 0.86, 0.82];
+const BEST_FULL_MAX_BYTES = 12_000_000; // bucket limit is 15 MB
+const BEST_THUMB_MAX_BYTES = 2_500_000;
+const BEST_THUMB_EDGE = 2400;
 const THUMB_QUALITIES = [0.9, 0.86, 0.82, 0.76, 0.7];
 
 export interface Prepared {
@@ -78,14 +86,21 @@ async function fit(src: ImageBitmap, edge: number, maxBytes: number, qualities: 
   throw new Error("Image too large to upload");
 }
 
-export async function prepare(file: File, edits?: Edits | null, maxEdge: number = FULL_EDGE, watermark = false): Promise<Prepared> {
+/** `watermark` stamps the picture; `best` uses the highest JPEG quality and a larger wall copy (used for prints). */
+export async function prepare(file: File, edits?: Edits | null, maxEdge: number = FULL_EDGE, watermark = false, best = false): Promise<Prepared> {
   const decoded = await createImageBitmap(file, { imageOrientation: "from-image" });
   // With edits, bake them in first; the rest of the pipeline then treats the result as the photo.
   const bitmap = edits && isEdited(edits) ? await createImageBitmap(render(decoded, edits, maxEdge)) : decoded;
   if (bitmap !== decoded) decoded.close();
   try {
-    const full = await fit(bitmap, maxEdge, FULL_MAX_BYTES, [0.92, 0.88, 0.84, 0.8, 0.75], watermark);
-    const thumb = await fit(bitmap, Math.min(THUMB_EDGE, maxEdge), THUMB_MAX_BYTES, THUMB_QUALITIES, watermark);
+    const full = await fit(bitmap, maxEdge, best ? BEST_FULL_MAX_BYTES : FULL_MAX_BYTES, best ? BEST_FULL_QUALITIES : [0.92, 0.88, 0.84, 0.8, 0.75], watermark);
+    const thumb = await fit(
+      bitmap,
+      Math.min(best ? BEST_THUMB_EDGE : THUMB_EDGE, maxEdge),
+      best ? BEST_THUMB_MAX_BYTES : THUMB_MAX_BYTES,
+      best ? BEST_THUMB_QUALITIES : THUMB_QUALITIES,
+      watermark,
+    );
     return { full: full.blob, thumb: thumb.blob, width: full.w, height: full.h };
   } finally {
     bitmap.close();

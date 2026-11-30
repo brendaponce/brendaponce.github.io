@@ -198,8 +198,8 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
       const key = items[i].key;
       patchQueue(key, { status: "working" });
       try {
-        const isPrint = dest === "prints"; // prints get a small, watermarked web copy only
-        const prep = await prepare(s.file, s.edits, isPrint ? PRINT_EDGE : undefined, isPrint);
+        const isPrint = dest === "prints"; // prints are published at the highest quality, with a watermark
+        const prep = await prepare(s.file, s.edits, isPrint ? PRINT_EDGE : undefined, isPrint, isPrint);
         const photo = await addPhoto({
           collection: dest,
           marked: isPrint,
@@ -255,7 +255,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
     say(failed ? `Sharpened ${list.length - failed}, ${failed} failed. Run it again to retry.` : `Wall images sharpened for ${list.length} photos`, failed ? "err" : "ok");
   }
 
-  /** Prints: replace any big or unwatermarked file already online with a small, watermarked copy (the old files are deleted). */
+  /** Prints: replace any unwatermarked file already online with a watermarked, highest-quality copy (the old files are deleted). */
   const bigPrints = useMemo(
     () => photos.filter((p) => p.collection === "prints" && (!isMarked(p) || Math.max(p.width, p.height) > PRINT_EDGE)),
     [photos],
@@ -271,7 +271,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
         if (!res.ok) throw new Error();
         const file = new File([await res.blob()], "print.jpg", { type: "image/jpeg" });
         // Stamp it only if it hasn't been stamped before, so re-running never doubles the watermark.
-        const updated = await replacePhotoImage(list[i].id, await prepare(file, null, PRINT_EDGE, !isMarked(list[i])), true);
+        const updated = await replacePhotoImage(list[i].id, await prepare(file, null, PRINT_EDGE, !isMarked(list[i]), true), true);
         setPhotos((cur) => cur.map((x) => (x.id === updated.id ? updated : x)));
       } catch {
         failed++;
@@ -279,7 +279,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
       setSharpen({ done: i + 1, total: list.length });
     }
     setSharpen(null);
-    say(failed ? `Protected ${list.length - failed}, ${failed} failed. Run it again to retry.` : `${list.length} print${list.length === 1 ? "" : "s"} resized and watermarked`, failed ? "err" : "ok");
+    say(failed ? `Watermarked ${list.length - failed}, ${failed} failed. Run it again to retry.` : `${list.length} print${list.length === 1 ? "" : "s"} watermarked`, failed ? "err" : "ok");
   }
 
   async function remove() {
@@ -395,8 +395,8 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
             </button>
           )}
           {target === "prints" && (sharpen || bigPrints.length > 0) && (
-            <button className="adm-link" onClick={downsizePrints} disabled={!!sharpen} title={`Replaces print-quality files already online with a ${PRINT_EDGE}px watermarked web copy, so nobody can download a print-quality file`}>
-              {sharpen ? `Protecting ${sharpen.done} / ${sharpen.total}…` : `Protect ${bigPrints.length} print${bigPrints.length === 1 ? "" : "s"} (resize + watermark)`}
+            <button className="adm-link" onClick={downsizePrints} disabled={!!sharpen} title={"Adds the watermark to prints that don’t have it yet (replaces the file online; keep your originals)"}>
+              {sharpen ? `Watermarking ${sharpen.done} / ${sharpen.total}…` : `Watermark ${bigPrints.length} print${bigPrints.length === 1 ? "" : "s"}`}
             </button>
           )}
         </div>

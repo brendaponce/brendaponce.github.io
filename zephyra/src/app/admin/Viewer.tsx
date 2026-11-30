@@ -94,9 +94,9 @@ export default function Viewer({ photos, index, onIndex, onClose, onChanged }: {
     if (!editFile) return;
     setBusy("saving");
     try {
-      // Prints stay small and watermarked. The watermark is added only if the stored copy doesn't already have it.
+      // Prints stay watermarked and at the highest quality. The watermark is added only if the stored copy doesn't already have it.
       const isPrint = p.collection === "prints";
-      const prep = await prepare(editFile, edits, isPrint ? PRINT_EDGE : undefined, isPrint && !isMarked(p));
+      const prep = await prepare(editFile, edits, isPrint ? PRINT_EDGE : undefined, isPrint && !isMarked(p), isPrint);
       const updated = await replacePhotoImage(p.id, prep, isPrint);
       setLoaded(false);
       onChanged(updated);
