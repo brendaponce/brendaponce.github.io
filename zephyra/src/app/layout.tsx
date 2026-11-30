@@ -19,9 +19,9 @@ const oliver = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Nectar",
+  title: "Brenda Ponce",
   description: "Photographs.",
-  openGraph: { title: "Nectar", description: "Photographs.", type: "website" },
+  openGraph: { title: "Brenda Ponce", description: "Photographs.", type: "website" },
 };
 export const viewport: Viewport = { themeColor: "#000000" };
 

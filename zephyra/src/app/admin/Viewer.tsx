@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { replacePhotoImage } from "@/lib/photos-client";
-import { prepare } from "@/lib/resize";
+import { isMarked, replacePhotoImage } from "@/lib/photos-client";
+import { PRINT_EDGE, prepare } from "@/lib/resize";
 import type { Edits } from "@/lib/edit";
 import type { Photo } from "@/lib/types";
 import Editor from "./Editor";
@@ -94,8 +94,10 @@ export default function Viewer({ photos, index, onIndex, onClose, onChanged }: {
     if (!editFile) return;
     setBusy("saving");
     try {
-      const prep = await prepare(editFile, edits);
-      const updated = await replacePhotoImage(p.id, prep);
+      // Prints stay small and watermarked. The watermark is added only if the stored copy doesn't already have it.
+      const isPrint = p.collection === "prints";
+      const prep = await prepare(editFile, edits, isPrint ? PRINT_EDGE : undefined, isPrint && !isMarked(p));
+      const updated = await replacePhotoImage(p.id, prep, isPrint);
       setLoaded(false);
       onChanged(updated);
       setEditFile(null);

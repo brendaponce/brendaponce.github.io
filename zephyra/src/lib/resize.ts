@@ -11,6 +11,8 @@ const FULL_EDGE = 3000;
 const THUMB_EDGE = 2000;
 const FULL_MAX_BYTES = 9_000_000; // the storage bucket allows 15 MB per file
 const THUMB_MAX_BYTES = 1_300_000;
+/** Prints are for sale, so only a web-sized copy is ever published: too small to make a good print from. */
+export const PRINT_EDGE = 1200;
 const THUMB_QUALITIES = [0.9, 0.86, 0.82, 0.76, 0.7];
 
 export interface Prepared {
@@ -20,7 +22,33 @@ export interface Prepared {
   height: number;
 }
 
-function encode(src: ImageBitmap, edge: number, quality: number): Promise<{ blob: Blob; w: number; h: number }> {
+/**
+ * Burns a faint, repeating diagonal "© BRENDA PONCE" across the whole picture. It covers the entire image
+ * (not one corner) so cropping can't remove it; a soft shadow keeps it visible on light and dark areas.
+ */
+function stamp(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const text = "© BRENDA PONCE";
+  const size = Math.max(14, Math.round(Math.max(w, h) * 0.026));
+  ctx.save();
+  ctx.font = `600 ${size}px Futura, "Helvetica Neue", Arial, sans-serif`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "rgba(255,255,255,0.2)";
+  ctx.shadowColor = "rgba(0,0,0,0.35)";
+  ctx.shadowBlur = size * 0.2;
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-Math.PI / 9); // about -20°
+  const stepX = ctx.measureText(text).width + size * 3;
+  const stepY = size * 5;
+  const reach = Math.hypot(w, h) / 2 + stepX;
+  let row = 0;
+  for (let y = -reach; y <= reach; y += stepY, row++) {
+    for (let x = -reach + (row % 2 ? stepX / 2 : 0); x <= reach; x += stepX) ctx.fillText(text, x, y);
+  }
+  ctx.restore();
+}
+
+function encode(src: ImageBitmap, edge: number, quality: number, mark = false): Promise<{ blob: Blob; w: number; h: number }> {
   const k = Math.min(1, edge / Math.max(src.width, src.height));
   const w = Math.max(1, Math.round(src.width * k));
   const h = Math.max(1, Math.round(src.height * k));
@@ -31,17 +59,18 @@ function encode(src: ImageBitmap, edge: number, quality: number): Promise<{ blob
   if (!ctx) return Promise.reject(new Error("Canvas not supported"));
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(src, 0, 0, w, h);
+  if (mark) stamp(ctx, w, h);
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve({ blob: b, w, h }) : reject(new Error("Could not encode image"))), "image/jpeg", quality),
   );
 }
 
 /** Highest quality that still fits under `maxBytes`; shrinks the picture slightly only as a last resort. */
-async function fit(src: ImageBitmap, edge: number, maxBytes: number, qualities: number[]) {
+async function fit(src: ImageBitmap, edge: number, maxBytes: number, qualities: number[], mark = false) {
   let e = edge;
   for (let round = 0; round < 4; round++) {
     for (const q of qualities) {
-      const out = await encode(src, e, q);
+      const out = await encode(src, e, q, mark);
       if (out.blob.size <= maxBytes) return out;
     }
     e = Math.round(e * 0.85);
@@ -49,14 +78,14 @@ async function fit(src: ImageBitmap, edge: number, maxBytes: number, qualities: 
   throw new Error("Image too large to upload");
 }
 
-export async function prepare(file: File, edits?: Edits | null): Promise<Prepared> {
+export async function prepare(file: File, edits?: Edits | null, maxEdge: number = FULL_EDGE, watermark = false): Promise<Prepared> {
   const decoded = await createImageBitmap(file, { imageOrientation: "from-image" });
   // With edits, bake them in first; the rest of the pipeline then treats the result as the photo.
-  const bitmap = edits && isEdited(edits) ? await createImageBitmap(render(decoded, edits, FULL_EDGE)) : decoded;
+  const bitmap = edits && isEdited(edits) ? await createImageBitmap(render(decoded, edits, maxEdge)) : decoded;
   if (bitmap !== decoded) decoded.close();
   try {
-    const full = await fit(bitmap, FULL_EDGE, FULL_MAX_BYTES, [0.92, 0.88, 0.84, 0.8, 0.75]);
-    const thumb = await fit(bitmap, THUMB_EDGE, THUMB_MAX_BYTES, THUMB_QUALITIES);
+    const full = await fit(bitmap, maxEdge, FULL_MAX_BYTES, [0.92, 0.88, 0.84, 0.8, 0.75], watermark);
+    const thumb = await fit(bitmap, Math.min(THUMB_EDGE, maxEdge), THUMB_MAX_BYTES, THUMB_QUALITIES, watermark);
     return { full: full.blob, thumb: thumb.blob, width: full.w, height: full.h };
   } finally {
     bitmap.close();

@@ -45,8 +45,12 @@ export async function listPhotos(collection?: Collection): Promise<Photo[]> {
   return collection ? all.filter((p) => p.collection === collection) : all;
 }
 
+/** Watermarked files are stored under a "-m" name, which is how we know a print has already been stamped. */
+export const isMarked = (p: Photo) => /-m(-thumb)?\.jpg$/.test(p.fullUrl);
+
 export interface NewPhoto {
   collection: Collection;
+  marked?: boolean; // the files already carry the watermark
   title: string;
   location: string;
   takenAt: string;
@@ -60,8 +64,9 @@ export interface NewPhoto {
 export async function addPhoto(p: NewPhoto): Promise<Photo> {
   const db = supabase();
   const id = crypto.randomUUID();
-  const fullKey = `${id}.jpg`;
-  const thumbKey = `${id}-thumb.jpg`;
+  const tag = p.marked ? "-m" : "";
+  const fullKey = `${id}${tag}.jpg`;
+  const thumbKey = `${id}${tag}-thumb.jpg`;
   const opts = { contentType: "image/jpeg", cacheControl: "31536000", upsert: false };
   const files = db.storage.from(BUCKET);
 
@@ -125,15 +130,16 @@ export async function saveSocials(socials: Socials): Promise<void> {
  * Admin only: replace a photo's image files (after editing). New file names are used because the old
  * ones are cached by browsers for a year. The details (title, location, date) are kept.
  */
-export async function replacePhotoImage(id: string, img: { full: Blob; thumb: Blob; width: number; height: number }): Promise<Photo> {
+export async function replacePhotoImage(id: string, img: { full: Blob; thumb: Blob; width: number; height: number }, marked = false): Promise<Photo> {
   const db = supabase();
   const files = db.storage.from(BUCKET);
   const { data: old, error: e0 } = await db.from("photos").select("full_path, thumb_path").eq("id", id).single();
   if (e0 || !old) throw new Error(e0?.message ?? "Photo not found");
 
   const stamp = Date.now();
-  const fullKey = `${id}-${stamp}.jpg`;
-  const thumbKey = `${id}-${stamp}-thumb.jpg`;
+  const tag = marked ? "-m" : "";
+  const fullKey = `${id}-${stamp}${tag}.jpg`;
+  const thumbKey = `${id}-${stamp}${tag}-thumb.jpg`;
   const opts = { contentType: "image/jpeg", cacheControl: "31536000", upsert: false };
   const a = await files.upload(fullKey, img.full, opts);
   if (a.error) throw new Error(a.error.message);

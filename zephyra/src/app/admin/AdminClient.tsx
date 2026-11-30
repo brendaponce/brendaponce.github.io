@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { makeWallImage, prepare } from "@/lib/resize";
-import { addPhoto, deletePhoto, rebuildWallImage, updatePhoto } from "@/lib/photos-client";
+import { PRINT_EDGE, makeWallImage, prepare } from "@/lib/resize";
+import { addPhoto, deletePhoto, isMarked, rebuildWallImage, replacePhotoImage, updatePhoto } from "@/lib/photos-client";
 import { isEdited, type Edits } from "@/lib/edit";
 import Editor from "./Editor";
 import Viewer from "./Viewer";
@@ -198,9 +198,11 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
       const key = items[i].key;
       patchQueue(key, { status: "working" });
       try {
-        const prep = await prepare(s.file, s.edits);
+        const isPrint = dest === "prints"; // prints get a small, watermarked web copy only
+        const prep = await prepare(s.file, s.edits, isPrint ? PRINT_EDGE : undefined, isPrint);
         const photo = await addPhoto({
           collection: dest,
+          marked: isPrint,
           full: prep.full,
           thumb: prep.thumb,
           width: prep.width,
@@ -234,9 +236,9 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
     }
   }
 
-  /** One-time: rebuild every photo's wall image at the sharper size (older uploads have the small version). */
+  /** Main page, one-time: rebuild each photo's wall image at the sharper size (older uploads have the small version). */
   async function sharpenAll() {
-    const list = [...photos];
+    const list = photos.filter((p) => p.collection === "main");
     if (!list.length || sharpen) return;
     let failed = 0;
     setSharpen({ done: 0, total: list.length });
@@ -251,6 +253,33 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
     }
     setSharpen(null);
     say(failed ? `Sharpened ${list.length - failed}, ${failed} failed. Run it again to retry.` : `Wall images sharpened for ${list.length} photos`, failed ? "err" : "ok");
+  }
+
+  /** Prints: replace any big or unwatermarked file already online with a small, watermarked copy (the old files are deleted). */
+  const bigPrints = useMemo(
+    () => photos.filter((p) => p.collection === "prints" && (!isMarked(p) || Math.max(p.width, p.height) > PRINT_EDGE)),
+    [photos],
+  );
+  async function downsizePrints() {
+    const list = [...bigPrints];
+    if (!list.length || sharpen) return;
+    let failed = 0;
+    setSharpen({ done: 0, total: list.length });
+    for (let i = 0; i < list.length; i++) {
+      try {
+        const res = await fetch(list[i].fullUrl);
+        if (!res.ok) throw new Error();
+        const file = new File([await res.blob()], "print.jpg", { type: "image/jpeg" });
+        // Stamp it only if it hasn't been stamped before, so re-running never doubles the watermark.
+        const updated = await replacePhotoImage(list[i].id, await prepare(file, null, PRINT_EDGE, !isMarked(list[i])), true);
+        setPhotos((cur) => cur.map((x) => (x.id === updated.id ? updated : x)));
+      } catch {
+        failed++;
+      }
+      setSharpen({ done: i + 1, total: list.length });
+    }
+    setSharpen(null);
+    say(failed ? `Protected ${list.length - failed}, ${failed} failed. Run it again to retry.` : `${list.length} print${list.length === 1 ? "" : "s"} resized and watermarked`, failed ? "err" : "ok");
   }
 
   async function remove() {
@@ -360,9 +389,14 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
 
         <div className="adm-sechead">
           <h2 className="adm-section">{target === "prints" ? "Prints library" : "Library"} · {shown.length}</h2>
-          {photos.length > 0 && (
-            <button className="adm-link" onClick={sharpenAll} disabled={!!sharpen} title="Rebuilds the wall version of every photo at a higher quality (one-time, for photos uploaded before this update)">
+          {target === "main" && photos.some((p) => p.collection === "main") && (
+            <button className="adm-link" onClick={sharpenAll} disabled={!!sharpen} title="Rebuilds the wall version of every main-page photo at a higher quality (one-time, for photos uploaded before this update)">
               {sharpen ? `Sharpening ${sharpen.done} / ${sharpen.total}…` : "Sharpen wall images"}
+            </button>
+          )}
+          {target === "prints" && (sharpen || bigPrints.length > 0) && (
+            <button className="adm-link" onClick={downsizePrints} disabled={!!sharpen} title={`Replaces print-quality files already online with a ${PRINT_EDGE}px watermarked web copy, so nobody can download a print-quality file`}>
+              {sharpen ? `Protecting ${sharpen.done} / ${sharpen.total}…` : `Protect ${bigPrints.length} print${bigPrints.length === 1 ? "" : "s"} (resize + watermark)`}
             </button>
           )}
         </div>

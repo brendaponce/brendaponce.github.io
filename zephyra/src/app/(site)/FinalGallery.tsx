@@ -16,18 +16,27 @@ const hash = (str: string) => {
 /** Smallest allowed difference (in column-widths) between neighbouring photo bottoms, so edges never line up. */
 const MIN_STEP = 0.3;
 
+/** The Prints page uses one frame for every photo (width / height): 4:5 portrait. */
+const PRINT_SHAPE = 4 / 5;
+
 /**
  * Deals photos into columns: each goes to the currently shortest column, in a frame shape picked from the file name.
  * A shape is skipped if it repeats the one above or the previous photo, or if it would end level with another
  * column. Every column starts flush at the top, so any ragged edge is at the bottom.
+ * With `fixed`, every photo gets that same frame shape, so the tiles form an even grid.
  */
-function deal(photos: Photo[], cols: number) {
+function deal(photos: Photo[], cols: number, fixed?: number) {
   const heights: number[] = Array(cols).fill(0);
   const lastShape: number[] = Array(cols).fill(-1);
   const columns: { photo: Photo; index: number; shape: number }[][] = Array.from({ length: cols }, () => []);
   let prev = -1;
   photos.forEach((photo, index) => {
     const c = heights.indexOf(Math.min(...heights));
+    if (fixed) {
+      columns[c].push({ photo, index, shape: fixed });
+      heights[c] += 1 / fixed;
+      return;
+    }
     const start = hash(photo.id.split(":")[0]) % SHAPES.length;
     const ok = (k: number, strict: boolean) =>
       k !== lastShape[c] &&
@@ -72,6 +81,7 @@ const boxOf = (r: DOMRect): Box => ({ left: r.left, top: r.top, width: r.width, 
  * `collection` picks which page's photos to show (main wall or prints); `empty` is what to show when there are none.
  */
 export default function FinalGallery({ collection = "main", empty }: { collection?: Collection; empty?: React.ReactNode }) {
+  const protect = collection === "prints"; // prints are for sale: discourage saving the images
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
@@ -93,7 +103,7 @@ export default function FinalGallery({ collection = "main", empty }: { collectio
     mq.addEventListener("change", set);
     return () => mq.removeEventListener("change", set);
   }, []);
-  const columns = useMemo(() => deal(photos, cols), [photos, cols]);
+  const columns = useMemo(() => deal(photos, cols, collection === "prints" ? PRINT_SHAPE : undefined), [photos, cols, collection]);
 
   useEffect(() => {
     if (!supabaseConfigured) return setReady(true);
@@ -242,7 +252,7 @@ export default function FinalGallery({ collection = "main", empty }: { collectio
 
   return (
     <>
-      <div className="fgrid">
+      <div className={"fgrid" + (protect ? " prot" : "")} onContextMenu={protect ? (e) => e.preventDefault() : undefined}>
         {columns.map((col, c) => (
           <div className="fcol" key={c}>
             {col.map(({ photo: p, index, shape }) => (
@@ -257,7 +267,7 @@ export default function FinalGallery({ collection = "main", empty }: { collectio
       </div>
 
       {current && box && (
-        <div className={"flb" + (shown ? " on" : "")} role="dialog" aria-modal="true" aria-label="Photo viewer" onClick={closeViewer}
+        <div className={"flb" + (shown ? " on" : "") + (protect ? " prot" : "")} onContextMenu={protect ? (e) => e.preventDefault() : undefined} role="dialog" aria-modal="true" aria-label="Photo viewer" onClick={closeViewer}
           onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
           onTouchEnd={(e) => {
             if (touch.current === null) return;
