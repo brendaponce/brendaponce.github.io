@@ -121,6 +121,21 @@ export async function getSettings(): Promise<Settings> {
   return { socials: cleanSocials((data?.value ?? undefined) as Record<string, unknown> | undefined) };
 }
 
+/** The About page text. Plain text; a blank line starts a new paragraph. */
+export const ABOUT_MAX = 6000;
+
+export async function getAbout(): Promise<string> {
+  const { data, error } = await supabase().from("settings").select("value").eq("key", "about").maybeSingle();
+  if (error) throw new Error(error.message);
+  const text = (data?.value as { text?: unknown } | null)?.text;
+  return typeof text === "string" ? text : "";
+}
+
+export async function saveAbout(text: string): Promise<void> {
+  const { error } = await supabase().from("settings").upsert({ key: "about", value: { text: text.trim().slice(0, ABOUT_MAX) } });
+  if (error) throw new Error(error.message);
+}
+
 export async function saveSocials(socials: Socials): Promise<void> {
   const { error } = await supabase().from("settings").upsert({ key: "socials", value: socials });
   if (error) throw new Error(error.message);

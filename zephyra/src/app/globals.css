@@ -256,3 +256,29 @@ a{color:inherit}
 
 .adm-sechead{display:flex;justify-content:space-between;align-items:baseline;gap:16px;flex-wrap:wrap}
 .adm-sechead .adm-link[disabled]{opacity:.5;cursor:wait}
+
+/* ── Inbox (contact messages) ───────────────────────────────── */
+.adm-inboxbtn{position:relative}
+.adm-badge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--pink);color:#000;font-style:normal;font-size:11px;line-height:18px;text-align:center;letter-spacing:0}
+.adm-inbox{max-width:680px;text-align:left;max-height:calc(100vh - 40px);overflow:auto}
+.adm-inbox header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.adm-inbox header h3{margin:0}
+.adm-inbox header .adm-btn{padding:6px 12px}
+.adm-inbox ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--bd)}
+.adm-inbox li{border-bottom:1px solid var(--bd)}
+.adm-inbox-row{display:grid;grid-template-columns:150px 1fr auto;gap:14px;align-items:baseline;width:100%;padding:14px 4px;background:none;border:0;color:var(--cloud);font:inherit;text-align:left;cursor:pointer;text-transform:none}
+.adm-inbox-row b{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-inbox li.unread .adm-inbox-row b{font-weight:700}
+.adm-inbox li.unread .adm-inbox-row::before{content:"";}
+.adm-inbox-snip{color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.adm-inbox li.open .adm-inbox-snip{visibility:hidden}
+.adm-inbox time{color:var(--mut);font-size:12px;letter-spacing:.04em;white-space:nowrap}
+.adm-inbox li.unread{box-shadow:inset 3px 0 0 var(--pink)}
+.adm-inbox-body{padding:2px 4px 18px}
+.adm-inbox-from{font-size:13px;color:var(--mut);margin-bottom:10px;text-transform:none}
+.adm-inbox-from a{color:var(--cloud);text-decoration:underline}
+.adm-inbox-text{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.6;color:var(--cloud);text-transform:none;margin-bottom:16px}
+.adm-inbox-actions{display:flex;gap:8px;flex-wrap:wrap}
+.adm-inbox-empty{color:var(--mut);font-size:14px;line-height:1.6;padding:22px 4px;text-transform:none}
+@media (max-width:600px){.adm-inbox-row{grid-template-columns:1fr auto}.adm-inbox-snip{display:none}}
+.adm-about{width:100%;min-height:260px;resize:vertical;line-height:1.55;font-family:inherit}

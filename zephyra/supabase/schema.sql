@@ -110,6 +110,51 @@ create policy "photos bucket: admins can change" on storage.objects for update t
 create policy "photos bucket: admins can delete" on storage.objects for delete to authenticated
   using (bucket_id = 'photos' and public.is_admin());
 
+-- ─── 4b) Contact messages ────────────────────────────────────────────────────
+-- Visitors can SEND a message (insert only); nobody but admins can read, mark or delete them.
+-- Length checks are enforced here, so they hold no matter what the browser sends.
+
+create table if not exists public.messages (
+  id          uuid primary key default gen_random_uuid(),
+  created_at  timestamptz not null default now(),
+  name        text    not null check (char_length(name) between 1 and 100),
+  email       text    not null check (char_length(email) between 3 and 200 and email ~* '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
+  message     text    not null check (char_length(message) between 1 and 5000),
+  is_read     boolean not null default false
+);
+create index if not exists messages_created_idx on public.messages (created_at desc);
+alter table public.messages enable row level security;
+
+grant insert on public.messages to anon, authenticated;
+grant select, update, delete on public.messages to authenticated;
+
+drop policy if exists "messages: anyone can send"    on public.messages;
+drop policy if exists "messages: admins can read"    on public.messages;
+drop policy if exists "messages: admins can update"  on public.messages;
+drop policy if exists "messages: admins can delete"  on public.messages;
+create policy "messages: anyone can send"   on public.messages for insert to anon, authenticated with check (is_read = false);
+create policy "messages: admins can read"   on public.messages for select to authenticated using (public.is_admin());
+create policy "messages: admins can update" on public.messages for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "messages: admins can delete" on public.messages for delete to authenticated using (public.is_admin());
+
+-- Spam brake: at most 20 messages per hour in total. Slows a flood without needing a server.
+create or replace function public.limit_message_rate()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if (select count(*) from public.messages where created_at > now() - interval '1 hour') >= 20 then
+    raise exception 'rate_limited' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.limit_message_rate() from public;
+drop trigger if exists messages_rate_limit on public.messages;
+create trigger messages_rate_limit before insert on public.messages for each row execute function public.limit_message_rate();
+
 -- ─── 5) Make yourself the admin (run AFTER creating your user) ───────────────
 -- Dashboard → Authentication → Users → "Add user" → "Create new user" (tick Auto Confirm),
 -- then run this with that same email. Run it as its own query.

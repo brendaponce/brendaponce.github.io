@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/", label: "Home" },
   { href: "/about", label: "About" },
   { href: "/prints", label: "Prints" },
+  { href: "/contact", label: "Contact" },
 ];
 
 /** Header, menu, dark/light switch and back-to-top button shared by every page under /final. */

@@ -102,3 +102,21 @@
 
 /* Prints: make saving an image the casual way (right-click, drag, long-press) not work. */
 .prot img{pointer-events:none;-webkit-user-drag:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+
+/* Contact form */
+.fform{margin-top:44px;max-width:560px;display:flex;flex-direction:column;gap:20px}
+.fform label{display:flex;flex-direction:column;gap:8px}
+.fform label span{font-size:12px;letter-spacing:.16em;color:var(--mut)}
+.fform input,.fform textarea{width:100%;font:inherit;font-size:16px;letter-spacing:.02em;text-transform:none;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:12px;padding:14px 16px;transition:border-color .2s}
+.fform textarea{resize:vertical;min-height:160px;line-height:1.5}
+.fform input:focus,.fform textarea:focus{outline:none;border-color:var(--fg)}
+.fform-trap{position:absolute!important;left:-9999px;width:1px!important;height:1px!important;opacity:0;pointer-events:none}
+.fform-foot{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-top:4px}
+.fform button{font-size:14px;letter-spacing:.14em;padding:14px 28px;border:0;border-radius:999px;background:var(--box);color:var(--boxfg);cursor:pointer;transition:opacity .2s,transform .1s}
+.fform button:active{transform:scale(.98)}
+.fform button[disabled]{opacity:.4;cursor:not-allowed}
+.fform-err{font-size:13px;color:#ff6b70;letter-spacing:.04em;text-transform:none}
+.fform-done{margin-top:44px}
+.fform-done h2{font-weight:400;font-size:clamp(28px,4vw,44px);margin-bottom:12px}
+.fform-done p{max-width:46ch}
+.fpage p.fabout{white-space:pre-line;margin-bottom:1.2em}

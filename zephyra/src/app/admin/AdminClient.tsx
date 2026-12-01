@@ -7,7 +7,10 @@ import { addPhoto, deletePhoto, isMarked, rebuildWallImage, replacePhotoImage, u
 import { isEdited, type Edits } from "@/lib/edit";
 import Editor from "./Editor";
 import Viewer from "./Viewer";
+import Inbox from "./Inbox";
+import { listMessages, type Message } from "@/lib/messages-client";
 import SocialsForm from "./SocialsForm";
+import AboutForm from "./AboutForm";
 import { COLLECTIONS, COLLECTION_LABEL, type Collection, type Photo, type Socials } from "@/lib/types";
 
 interface QueueItem {
@@ -87,6 +90,9 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
   const [editing, setEditing] = useState<Staged | null>(null);
   const [viewing, setViewing] = useState<number | null>(null);
   const [socialsOpen, setSocialsOpen] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [messages, setMessages] = useState<Message[] | null>(null); // null = not loaded (or the table isn't set up yet)
   const [sharpen, setSharpen] = useState<{ done: number; total: number } | null>(null);
   const [target, setTarget] = useState<Collection>("main"); // where the next upload goes; always starts on the main page
   const files = useRef<HTMLInputElement>(null);
@@ -95,6 +101,7 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
 
   const say = (text: string, kind: Toast["kind"] = "ok") => setToast({ id: ++counter.current, text, kind });
   const reviewing = staged.length > 0;
+  const unread = messages?.filter((m) => !m.isRead).length ?? 0;
   const counts = useMemo<Record<Collection, number>>(
     () => ({ main: photos.filter((p) => p.collection === "main").length, prints: photos.filter((p) => p.collection === "prints").length }),
     [photos],
@@ -104,23 +111,29 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
   const shown = useMemo(() => photos.filter((p) => p.collection === target), [photos, target]);
 
   useEffect(() => {
+    listMessages().then(setMessages).catch(() => setMessages(null));
+  }, []);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(t);
   }, [toast]);
 
   useEffect(() => {
-    if (!confirm && !reviewing && !socialsOpen) return;
+    if (!confirm && !reviewing && !socialsOpen && !inboxOpen && !aboutOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || deleting || editing || viewing !== null) return;
       if (socialsOpen) setSocialsOpen(false);
+      else if (inboxOpen) setInboxOpen(false);
+      else if (aboutOpen) setAboutOpen(false);
       else if (confirm) setConfirm(null);
       else cancelReview();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [confirm, reviewing, deleting, editing, socialsOpen, viewing]);
+  }, [confirm, reviewing, deleting, editing, socialsOpen, inboxOpen, aboutOpen, viewing]);
 
   const patchQueue = (key: number, p: Partial<QueueItem>) =>
     setQueue((q) => q.map((it) => (it.key === key ? { ...it, ...p } : it)));
@@ -330,6 +343,19 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
             </p>
           </div>
           <div className="adm-headbtns">
+            <button className="adm-btn adm-iconbtn adm-inboxbtn" onClick={() => setInboxOpen(true)} title="Messages" aria-label={`Messages${unread ? `, ${unread} unread` : ""}`}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                <path d="M3.5 7l8.5 6 8.5-6" />
+              </svg>
+              {unread > 0 && <i className="adm-badge">{unread}</i>}
+            </button>
+            <button className="adm-btn adm-iconbtn" onClick={() => setAboutOpen(true)} title="About me" aria-label="Edit About me">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <circle cx="12" cy="8" r="3.6" />
+                <path d="M4.5 20c.8-4 3.8-6 7.5-6s6.7 2 7.5 6" />
+              </svg>
+            </button>
             <button className="adm-btn adm-iconbtn" onClick={() => setSocialsOpen(true)} title="Social links" aria-label="Edit social links">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
@@ -505,6 +531,21 @@ export default function AdminClient({ initial, socials, onSignOut }: { initial: 
                 <button className="adm-btn primary" onClick={upload}>Upload {staged.length} photo{staged.length === 1 ? "" : "s"} to {COLLECTION_LABEL[target]}</button>
               </div>
             </footer>
+          </div>
+        </div>
+      )}
+
+      {inboxOpen && <Inbox messages={messages} onChange={setMessages} onClose={() => setInboxOpen(false)} />}
+
+      {aboutOpen && (
+        <div className="adm-modal" role="presentation" onClick={(e) => e.target === e.currentTarget && setAboutOpen(false)}>
+          <div className="adm-dialog adm-socials-dialog" role="dialog" aria-modal="true" aria-labelledby="abt-t">
+            <header>
+              <h3 id="abt-t">About me</h3>
+              <button className="adm-btn ghost" onClick={() => setAboutOpen(false)} aria-label="Close">✕</button>
+            </header>
+            <p>Shown on the About page. Leave a blank line between paragraphs.</p>
+            <AboutForm />
           </div>
         </div>
       )}
