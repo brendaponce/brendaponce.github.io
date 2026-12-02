@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ABOUT_MAX, getAbout, saveAbout } from "@/lib/photos-client";
+import EmojiPicker from "./EmojiPicker";
 
 /** Edits the text of the public About page. */
 export default function AboutForm() {
@@ -10,6 +11,7 @@ export default function AboutForm() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
+  const area = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     let live = true;
@@ -20,6 +22,21 @@ export default function AboutForm() {
   }, []);
 
   const dirty = saved !== null && text.trim() !== saved.trim();
+
+  /** Put the emoji where the cursor is (replacing any selection), then put the cursor after it. */
+  function insert(emoji: string) {
+    const el = area.current;
+    const start = el?.selectionStart ?? text.length;
+    const end = el?.selectionEnd ?? text.length;
+    const next = text.slice(0, start) + emoji + text.slice(end);
+    if (next.length > ABOUT_MAX) return;
+    setText(next);
+    setDone(false);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -41,6 +58,7 @@ export default function AboutForm() {
   return (
     <form className="adm-socials" onSubmit={submit}>
       <textarea
+        ref={area}
         className="adm-input adm-about"
         value={text}
         maxLength={ABOUT_MAX}
@@ -51,6 +69,7 @@ export default function AboutForm() {
         onChange={(e) => { setText(e.target.value); setDone(false); setError(""); }}
       />
       <div className="adm-socials-foot">
+        <EmojiPicker onPick={insert} />
         <button className="adm-btn primary" type="submit" disabled={busy || !dirty}>{busy ? "Saving…" : "Save"}</button>
         <span className="adm-sub">{text.length}/{ABOUT_MAX}</span>
         {done && <span className="adm-ok">Saved ✓ · live on the site</span>}

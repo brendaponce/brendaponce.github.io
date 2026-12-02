@@ -282,3 +282,11 @@ a{color:inherit}
 .adm-inbox-empty{color:var(--mut);font-size:14px;line-height:1.6;padding:22px 4px;text-transform:none}
 @media (max-width:600px){.adm-inbox-row{grid-template-columns:1fr auto}.adm-inbox-snip{display:none}}
 .adm-about{width:100%;min-height:260px;resize:vertical;line-height:1.55;font-family:inherit}
+.adm-emoji{position:relative}
+.adm-emoji-pop{position:absolute;bottom:calc(100% + 8px);left:0;z-index:5;width:min(330px,80vw);background:var(--sf);border:1px solid var(--bd);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.45);padding:8px}
+.adm-emoji-tabs{display:flex;gap:2px;border-bottom:1px solid var(--bd);padding-bottom:6px;margin-bottom:6px}
+.adm-emoji-tabs button{flex:1;font-size:18px;padding:5px 0;border:0;border-radius:8px;background:none;cursor:pointer;opacity:.55}
+.adm-emoji-tabs button:hover,.adm-emoji-tabs button.on{opacity:1;background:var(--bd)}
+.adm-emoji-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;max-height:210px;overflow:auto}
+.adm-emoji-grid button{font-size:21px;line-height:1;padding:6px 0;border:0;border-radius:8px;background:none;cursor:pointer}
+.adm-emoji-grid button:hover{background:var(--bd)}
